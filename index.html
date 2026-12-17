@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>かんたん動作解析</title>
-<meta name="claude:search" content="スマホで撮った動画やカメラ映像から骨格を推定し、体幹の前傾・股関節・膝関節の屈曲や膝の内側への入りなどの角度、手指モードでは指のMCP・PIP・DIP関節の曲がりを3Dで推定してその場で表示する簡易動作解析ツール。映像に骨格と角度のラベルを重ね、角度の推移グラフ、最小・最大、骨格と角度が入った写真の撮影・保存（タイマー付き）、結果のコピーができる。暗い画面に解剖図風の引き出し線ラベルが並ぶ見た目。モーションキャプチャ、姿勢分析、スクワット分析アプリ。">
+<meta name="claude:search" content="スマホで撮った動画やカメラ映像から骨格を推定し、体幹の前傾・股関節・膝関節の屈曲や膝の内側への入りなどの角度、手指モードでは指のMCP・PIP・DIP関節の曲がりを3Dで推定してその場で表示する簡易動作解析ツール。映像に骨格と角度のラベルを重ね、角度の推移グラフ、最小・最大、骨格と角度が入った写真・動画の撮影と保存（タイマー付き）、結果のコピーができる。暗い画面に解剖図風の引き出し線ラベルが並ぶ見た目。モーションキャプチャ、姿勢分析、スクワット分析アプリ。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@600;800&family=Zen+Kaku+Gothic+New:wght@400;500;700&family=Cormorant+Garamond:ital,wght@1,500;1,600&display=swap">
 <style>
@@ -70,6 +70,10 @@ section{margin-top:28px;border-top:1px solid var(--line);padding-top:18px}
 @keyframes fl{from{opacity:.85}to{opacity:0}}
 dialog#shot{max-width:min(94vw,720px);width:100%;border:0;border-radius:18px;padding:14px;background:var(--bg);color:var(--ink)}
 dialog#shot::backdrop{background:rgba(0,0,0,.6)}
+#recChip{position:absolute;right:12px;top:12px;font-size:13px;font-weight:700;padding:3px 10px;border-radius:999px;background:#d62a4a;color:#fff}
+#rec[aria-pressed=true]{background:#d62a4a;color:#fff;border-color:#d62a4a}
+.snap video{display:block;width:100%;background:#000}
+#shotVid{display:block;width:100%;max-height:68vh;border-radius:10px;margin-bottom:12px;background:#000}
 #shotImg{display:block;width:100%;max-height:68vh;object-fit:contain;border-radius:10px;margin-bottom:12px}
 .snap div{padding:8px 12px 12px}
 .snap ul{margin:4px 0 0;padding:0;list-style:none;display:grid;grid-template-columns:1fr auto;gap:0 8px}
@@ -128,6 +132,7 @@ dialog#shot::backdrop{background:rgba(0,0,0,.6)}
     <div class="stage">
       <canvas id="cv" width="600" height="800" aria-label="映像と骨格・角度の表示"></canvas>
       <span id="chip">見本の動き（合成したスクワット）</span>
+      <span id="recChip" hidden>● 録画中 0:00</span>
       <div id="count" hidden></div>
       <div id="flash"></div>
       <div id="load" hidden><span id="loadTxt">解析エンジンを読み込み中</span><i><b id="loadBar"></b></i></div>
@@ -158,10 +163,11 @@ dialog#shot::backdrop{background:rgba(0,0,0,.6)}
     <p class="empty" style="font-size:13px;margin:6px 0 14px">線は直近10秒の推移。行を押すと、グラフと映像のラベルに出す角度を切りかえます。</p>
     <div class="bar">
       <button id="snap">写真を撮る</button>
+      <button id="rec" aria-pressed="false">動画を撮る</button>
       <select id="timer" aria-label="写真のタイマー">
-        <option value="0">すぐ撮る</option>
-        <option value="3">3秒後に撮る</option>
-        <option value="5">5秒後に撮る</option>
+        <option value="0">タイマーなし</option>
+        <option value="3">3秒後に開始</option>
+        <option value="5">5秒後に開始</option>
       </select>
       <button id="reset">最小・最大をリセット</button>
       <button id="copy">結果をコピー</button>
@@ -171,8 +177,8 @@ dialog#shot::backdrop{background:rgba(0,0,0,.6)}
 </main>
 
 <section>
-  <h2>撮った写真</h2>
-  <div id="snaps"><p class="empty">「写真を撮る」を押すと、骨格と角度が入った写真がここに並びます。「保存する」で端末に保存できます（保存しないとページを閉じたときに消えます）。</p></div>
+  <h2>撮った写真・動画</h2>
+  <div id="snaps"><p class="empty">「写真を撮る」「動画を撮る」を押すと、骨格と角度が入った写真・動画がここに並びます。「保存する」で端末に保存できます（保存しないとページを閉じたときに消えます）。</p></div>
 </section>
 
 <section>
@@ -189,11 +195,12 @@ dialog#shot::backdrop{background:rgba(0,0,0,.6)}
 </div>
 <dialog id="shot" aria-label="撮った写真">
   <img id="shotImg" alt="">
+  <video id="shotVid" controls playsinline hidden></video>
   <div class="bar">
     <button id="shotSave">保存する</button>
     <button id="shotClose">閉じる</button>
   </div>
-  <p class="empty" style="font-size:13px;margin:8px 0 0">スマホは「保存する」→「画像を保存」で写真アプリに入ります。うまくいかないときは写真を長押しして保存してください。</p>
+  <p class="empty" id="shotHint" style="font-size:13px;margin:8px 0 0"></p>
 </dialog>
 <div id="toast" role="status"></div>
 <span id="probe" hidden></span>
@@ -585,6 +592,7 @@ function loop(){
   }
   const t = performance.now(); if (t - fpsT > 1000) { fps = Math.round(fpsN * 1000 / (t - fpsT)); fpsN = 0; fpsT = t; }
   draw(P, src === 'cam' && facing === 'user');
+  drawRecFrame();
   updatePanel();
 }
 
@@ -616,6 +624,7 @@ function loadEngine(kind = engKind()){
 
 // ---------- sources ----------
 function setSrc(s){
+  stopRec();
   src = s; smooth = null; worldW = null; stats = {}; series = []; filters = {}; lastVT = -1;
   $('srcDemo').setAttribute('aria-pressed', s === 'demo'); $('srcCam').setAttribute('aria-pressed', s === 'cam');
   $('vctl').classList.toggle('on', s === 'file');
@@ -677,31 +686,35 @@ $('side').onchange = () => { sideSel = $('side').value; stats = {}; save(); };
 $('reset').onclick = () => { stats = {}; updatePanel(true); toast('最小・最大をリセットしました'); };
 const snaps = [];
 const pad2 = n => String(n).padStart(2, '0');
-// 映像＋骨格＋角度ラベルに、下の帯で日時と全部の角度を書き足した1枚の写真を作る
-function makePhoto(){
-  const ms = metrics(), d = new Date(), W = cv.width, u = W / 600;
-  const colsN = W > 900 ? 3 : 2, rowsN = Math.ceil((ms.length + 1) / colsN), lh = 30*u, foot = 56*u + rowsN*lh;
-  const c = document.createElement('canvas'); c.width = W; c.height = cv.height + foot;
-  const g = c.getContext('2d');
-  g.fillStyle = '#111318'; g.fillRect(0, 0, c.width, c.height);
-  g.drawImage(cv, 0, 0);
-  const how = view === 'side' ? `横から（${curSide === 'L' ? '左' : '右'}側）` : view === 'front' ? '正面から' : `手指・${curHand ? curHand + '・' : ''}${FINGERS[finger][0]}`;
-  const stamp = `${d.getFullYear()}/${pad2(d.getMonth()+1)}/${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
-  g.textBaseline = 'top'; g.fillStyle = '#f1ede6'; g.font = `700 ${16*u}px "Zen Kaku Gothic New",sans-serif`;
-  g.fillText(`かんたん動作解析 · ${how}`, 16*u, cv.height + 14*u);
+const stampOf = d => `${d.getFullYear()}/${pad2(d.getMonth()+1)}/${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+const fileOf = (d, ext) => `動作解析_${d.getFullYear()}${pad2(d.getMonth()+1)}${pad2(d.getDate())}_${pad2(d.getHours())}${pad2(d.getMinutes())}${pad2(d.getSeconds())}.${ext}`;
+const howOf = () => view === 'side' ? `横から（${curSide === 'L' ? '左' : '右'}側）` : view === 'front' ? '正面から' : `手指・${curHand ? curHand + '・' : ''}${FINGERS[finger][0]}`;
+// 下の帯の高さ（角度の数が変わっても高さが変わらないよう、いちばん多い7項目ぶん取る）
+const footH = (W, u) => 56*u + Math.ceil(7 / (W > 900 ? 3 : 2)) * 30*u;
+// 映像＋骨格＋角度ラベルに、下の帯で撮り方・日時・全部の角度を書き足す
+function drawInfo(g, W, top, u, right){
+  const ms = metrics(), colsN = W > 900 ? 3 : 2, lh = 30*u;
+  g.textBaseline = 'top'; g.textAlign = 'left'; g.fillStyle = '#f1ede6'; g.font = `700 ${16*u}px "Zen Kaku Gothic New",sans-serif`;
+  g.fillText(`かんたん動作解析 · ${howOf()}`, 16*u, top + 14*u);
   g.fillStyle = '#9c9ca6'; g.font = `400 ${13*u}px "Zen Kaku Gothic New",sans-serif`; g.textAlign = 'right';
-  g.fillText(stamp + (src === 'file' ? `（動画 ${vid.currentTime.toFixed(2)}秒）` : ''), W - 16*u, cv.height + 17*u); g.textAlign = 'left';
+  g.fillText(right, W - 16*u, top + 17*u); g.textAlign = 'left';
   const items = ms.map((m,i) => [m.jp, fmt(m, cur[m.id]), colOf(i)]);
   items.push([view === 'side' ? '体幹と脛の平行度' : view === 'front' ? '膝の入りの左右差' : (finger === 0 ? 'IP ÷ MCP' : 'DIP ÷ PIP'), $('ratio').textContent, colors['--c2']]);
   const cw = (W - 32*u) / colsN;
   items.forEach(([n, v, col], i) => {
-    const x = 16*u + (i % colsN) * cw, y = cv.height + 46*u + Math.floor(i / colsN) * lh;
+    const x = 16*u + (i % colsN) * cw, y = top + 46*u + Math.floor(i / colsN) * lh;
     g.fillStyle = col; g.fillRect(x, y + 9*u, 14*u, 3*u);
     g.fillStyle = '#d9d5ce'; g.font = `500 ${13*u}px "Zen Kaku Gothic New",sans-serif`; g.fillText(n, x + 20*u, y + 2*u);
     g.fillStyle = '#f1ede6'; g.font = `800 ${18*u}px "Shippori Mincho B1",serif`; g.textAlign = 'right'; g.fillText(v, x + cw - 14*u, y - 1*u); g.textAlign = 'left';
   });
-  const file = `動作解析_${d.getFullYear()}${pad2(d.getMonth()+1)}${pad2(d.getDate())}_${pad2(d.getHours())}${pad2(d.getMinutes())}${pad2(d.getSeconds())}.jpg`;
-  return {canvas:c, url:c.toDataURL('image/jpeg', .9), file, time:d.toLocaleTimeString('ja-JP'), vt: src === 'file' ? vid.currentTime.toFixed(2) + '秒' : '', vals: ms.map(m => [m.jp, fmt(m, cur[m.id])])};
+}
+function makePhoto(){
+  const d = new Date(), W = cv.width, u = W / 600, ms = metrics();
+  const c = document.createElement('canvas'); c.width = W; c.height = cv.height + footH(W, u);
+  const g = c.getContext('2d');
+  g.fillStyle = '#111318'; g.fillRect(0, 0, c.width, c.height); g.drawImage(cv, 0, 0);
+  drawInfo(g, W, cv.height, u, stampOf(d) + (src === 'file' ? `（動画 ${vid.currentTime.toFixed(2)}秒）` : ''));
+  return {kind:'photo', canvas:c, url:c.toDataURL('image/jpeg', .9), file:fileOf(d, 'jpg'), type:'image/jpeg', time:d.toLocaleTimeString('ja-JP'), vt: src === 'file' ? vid.currentTime.toFixed(2) + '秒' : '', vals: ms.map(m => [m.jp, fmt(m, cur[m.id])])};
 }
 function takePhoto(){
   let s; try { s = makePhoto(); } catch (e) { console.error(e); toast('写真を作れませんでした'); return; }
@@ -710,37 +723,92 @@ function takePhoto(){
   const fl = $('flash'); fl.classList.remove('on'); void fl.offsetWidth; fl.classList.add('on');
 }
 let counting = false;
-$('snap').onclick = () => {
+function countdown(fn){
   if (counting) return;
   const n = +$('timer').value;
-  if (!n) { takePhoto(); return; }
+  if (!n) { fn(); return; }
   counting = true; let left = n; const el = $('count'); el.hidden = false; el.textContent = left;
-  const iv = setInterval(() => { left--; if (left > 0) { el.textContent = left; return; } clearInterval(iv); el.hidden = true; counting = false; takePhoto(); }, 1000);
-};
+  const iv = setInterval(() => { left--; if (left > 0) { el.textContent = left; return; } clearInterval(iv); el.hidden = true; counting = false; fn(); }, 1000);
+}
+$('snap').onclick = () => countdown(takePhoto);
+
+// ---------- 録画：骨格と角度が入った映像をそのまま動画にする ----------
+let rec = null;
+const REC_MAX = 180;
+function recType(){
+  if (!window.MediaRecorder) return null;
+  for (const t of ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']) if (MediaRecorder.isTypeSupported(t)) return t;
+  return '';
+}
+function startRec(){
+  const type = recType();
+  if (type === null || !cv.captureStream) { toast('このブラウザでは録画できません。写真を使うか、別のブラウザで開いてください。', 5000); return; }
+  const W = cv.width, u = W / 600, c = document.createElement('canvas');
+  c.width = W; c.height = (cv.height + footH(W, u)) & ~1; c.width &= ~1;
+  const g = c.getContext('2d'), stream = c.captureStream(30), chunks = [];
+  let mr;
+  try { mr = new MediaRecorder(stream, type ? {mimeType:type, videoBitsPerSecond:6e6} : {videoBitsPerSecond:6e6}); }
+  catch (e) { toast('録画を始められませんでした', 4000); return; }
+  mr.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  const d = new Date();
+  rec = {mr, c, g, u, t0:performance.now(), d, chunks, w:cv.width, h:cv.height};
+  mr.onstop = () => finishRec({chunks, d, mr});
+  drawRecFrame(); mr.start(1000);
+  $('rec').textContent = '■ 録画を止める'; $('rec').setAttribute('aria-pressed', 'true'); $('recChip').hidden = false;
+}
+function drawRecFrame(){
+  if (!rec) return;
+  if (cv.width !== rec.w || cv.height !== rec.h) { stopRec(); return; }
+  const {g, c, u} = rec, sec = (performance.now() - rec.t0) / 1000;
+  g.fillStyle = '#111318'; g.fillRect(0, 0, c.width, c.height); g.drawImage(cv, 0, 0);
+  drawInfo(g, c.width, cv.height, u, `${stampOf(rec.d)} · ${Math.floor(sec/60)}:${pad2(Math.floor(sec%60))}`);
+  $('recChip').textContent = `● 録画中 ${Math.floor(sec/60)}:${pad2(Math.floor(sec%60))}`;
+  if (sec > REC_MAX) { stopRec(); toast(`録画は${REC_MAX/60}分までです`); }
+}
+function stopRec(){
+  if (!rec) return;
+  const r = rec; rec = null;
+  try { r.mr.requestData(); } catch (e) {}
+  try { r.mr.stop(); } catch (e) {}
+  $('rec').textContent = '動画を撮る'; $('rec').setAttribute('aria-pressed', 'false'); $('recChip').hidden = true;
+}
+function finishRec(r){
+  const type = (r.mr && r.mr.mimeType) || 'video/webm', ext = /mp4/.test(type) ? 'mp4' : 'webm';
+  const blob = new Blob(r.chunks, {type: type.split(';')[0]});
+  if (!blob.size) { toast('録画できませんでした'); return; }
+  const s = {kind:'video', blob, url:URL.createObjectURL(blob), file:fileOf(r.d, ext), type:type.split(';')[0], time:r.d.toLocaleTimeString('ja-JP'), vt:'', vals: metrics().map(m => [m.jp, stats[m.id] ? `${fmt(m, stats[m.id].min)}〜${fmt(m, stats[m.id].max)}` : '—'])};
+  snaps.unshift(s); renderSnaps(); openShot(s);
+}
+$('rec').onclick = () => rec ? stopRec() : countdown(startRec);
+
 function openShot(s){
-  $('shotImg').src = s.url; $('shotImg').alt = `撮った写真（${s.time}）`;
+  const isV = s.kind === 'video';
+  $('shotImg').hidden = isV; $('shotVid').hidden = !isV;
+  if (isV) { $('shotVid').src = s.url; } else { $('shotVid').removeAttribute('src'); $('shotImg').src = s.url; $('shotImg').alt = `撮った写真（${s.time}）`; }
+  $('shotHint').textContent = isV ? 'スマホは「保存する」→「ビデオを保存」で写真アプリに入ります。' : 'スマホは「保存する」→「画像を保存」で写真アプリに入ります。うまくいかないときは写真を長押しして保存してください。';
   $('shotSave').onclick = () => saveShot(s);
   const dlg = $('shot'); try { dlg.showModal(); } catch (e) { dlg.setAttribute('open', ''); }
 }
-$('shotClose').onclick = () => { const dlg = $('shot'); try { dlg.close(); } catch (e) { dlg.removeAttribute('open'); } };
+$('shotClose').onclick = () => { $('shotVid').pause(); const dlg = $('shot'); try { dlg.close(); } catch (e) { dlg.removeAttribute('open'); } };
 async function saveShot(s){
   const blob = s.blob || await new Promise(r => s.canvas.toBlob(r, 'image/jpeg', .9));
-  const f = new File([blob], s.file, {type:'image/jpeg'});
-  // スマホは共有メニュー（「画像を保存」で写真アプリへ）、PCはダウンロード
+  const f = new File([blob], s.file, {type:s.type});
+  const what = s.kind === 'video' ? '動画' : '写真';
+  // スマホは共有メニュー（「画像／ビデオを保存」で写真アプリへ）、PCはダウンロード
   if (navigator.canShare && navigator.canShare({files:[f]}) && /iPhone|iPad|Android|Mobile/i.test(navigator.userAgent)) {
     try { await navigator.share({files:[f]}); return; } catch (e) { if (e.name === 'AbortError') return; }
   }
   try {
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = s.file;
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-    toast(window.top !== window.self ? '保存できないときは、写真を長押し（右クリック）して保存してください' : '写真を保存しました', 4000);
-  } catch (e) { toast('写真を長押し（右クリック）して保存してください', 4000); }
+    toast(window.top !== window.self ? `このページでは保存できないことがあります。カメラ版のページで保存してください` : `${what}を保存しました`, 4000);
+  } catch (e) { toast(`${what}を保存できませんでした`, 4000); }
 }
 function renderSnaps(){
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  $('snaps').innerHTML = snaps.map((s,i) => `<div class="snap"><img src="${s.url}" alt="撮った写真"><div><b>${esc(s.time)}${s.vt ? ' · 動画 ' + esc(s.vt) : ''}</b><ul>${s.vals.map(([a,b]) => `<li><span>${esc(a)}</span><span>${esc(b)}</span></li>`).join('')}</ul><button data-i="${i}" class="snapSave">保存する</button></div></div>`).join('');
+  $('snaps').innerHTML = snaps.map((s,i) => `<div class="snap">${s.kind === 'video' ? `<video src="${s.url}" controls playsinline muted preload="metadata"></video>` : `<img src="${s.url}" alt="撮った写真" data-i="${i}">`}<div><b>${s.kind === 'video' ? '動画 · ' : ''}${esc(s.time)}${s.vt ? ' · 動画 ' + esc(s.vt) : ''}</b><ul>${s.vals.map(([a,b]) => `<li><span>${esc(a)}</span><span>${esc(b)}</span></li>`).join('')}</ul><button data-i="${i}" class="snapSave">保存する</button></div></div>`).join('');
 }
-$('snaps').addEventListener('click', e => { const b = e.target.closest('.snapSave'); if (b) saveShot(snaps[+b.dataset.i]); else { const im = e.target.closest('.snap img'); if (im) openShot(snaps[[...$('snaps').querySelectorAll('.snap img')].indexOf(im)]); } });
+$('snaps').addEventListener('click', e => { const b = e.target.closest('.snapSave'); if (b) { saveShot(snaps[+b.dataset.i]); return; } const im = e.target.closest('.snap img'); if (im) openShot(snaps[+im.dataset.i]); });
 $('copy').onclick = async () => {
   const ms = metrics(), d = new Date();
   const lines = [`動作解析の結果（${d.getFullYear()}/${d.getMonth()+1}/${d.getDate()} ${d.toLocaleTimeString('ja-JP')}）`, `撮り方：${view === 'side' ? `横から（${curSide === 'L' ? '左' : '右'}側）` : view === 'front' ? '正面から' : `手指（${curHand ? curHand + '・' : ''}${FINGERS[finger][0]}、3Dで計算）`}`, ''];
