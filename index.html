@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>かんたん動作解析</title>
-<meta name="claude:search" content="スマホで撮った動画やカメラ映像から骨格を推定し、体幹の前傾・股関節・膝関節の屈曲や膝の内側への入りなどの角度をその場で表示する簡易動作解析ツール。映像に骨格と角度のラベルを重ね、角度の推移グラフ、最小・最大、気になる瞬間の記録とコピーができる。暗い画面に解剖図風の引き出し線ラベルが並ぶ見た目。モーションキャプチャ、姿勢分析、スクワット分析アプリ。">
+<meta name="claude:search" content="スマホで撮った動画やカメラ映像から骨格を推定し、体幹の前傾・股関節・膝関節の屈曲や膝の内側への入りなどの角度、手指モードでは指のMCP・PIP・DIP関節の曲がりを3Dで推定してその場で表示する簡易動作解析ツール。映像に骨格と角度のラベルを重ね、角度の推移グラフ、最小・最大、気になる瞬間の記録とコピーができる。暗い画面に解剖図風の引き出し線ラベルが並ぶ見た目。モーションキャプチャ、姿勢分析、スクワット分析アプリ。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@600;800&family=Zen+Kaku+Gothic+New:wght@400;500;700&family=Cormorant+Garamond:ital,wght@1,500;1,600&display=swap">
 <style>
@@ -94,11 +94,24 @@ section{margin-top:28px;border-top:1px solid var(--line);padding-top:18px}
   <div class="seg" role="group" aria-label="撮り方">
     <button id="vSide" aria-pressed="true">横から</button>
     <button id="vFront" aria-pressed="false">正面から</button>
+    <button id="vHand" aria-pressed="false">手指</button>
   </div>
   <select id="side" aria-label="見る側">
     <option value="auto">見る側：自動</option>
     <option value="L">左側を見る</option>
     <option value="R">右側を見る</option>
+  </select>
+  <select id="finger" aria-label="見る指" hidden>
+    <option value="1">示指（人さし指）</option>
+    <option value="2">中指</option>
+    <option value="3">環指（薬指）</option>
+    <option value="4">小指</option>
+    <option value="0">母指（親指）</option>
+  </select>
+  <select id="handSel" aria-label="見る手" hidden>
+    <option value="auto">手：自動</option>
+    <option value="L">画面の左側の手</option>
+    <option value="R">画面の右側の手</option>
   </select>
 </div>
 
@@ -153,7 +166,9 @@ section{margin-top:28px;border-top:1px solid var(--line);padding-top:18px}
     <p><b>真横・真正面から</b>カメラを体の真横（正面）に向け、腰の高さに置く。斜めから撮ると角度が数度〜10度ほどずれます。</p>
     <p><b>全身を入れる</b>2〜3m離れて、頭からつま先まで入れる。体の線がわかる服だと関節の位置が安定します。</p>
     <p><b>ゆっくり見る</b>動画は0.5倍や1コマ送りにすると、いちばん深い瞬間を止めて残せます。</p>
-    <p><b>あくまで目安</b>2Dの映像から関節の位置を推定した簡易計測です。前後の比較や説明用に使い、診断には使わないでください。</p>
+    <p><b>指は大きく・横から</b>手が画面の3分の1以上になるまで近づけ、明るい所で。指の曲がりを見るなら、手を横（親指側か小指側）から撮ると重なりが少なく安定します。</p>
+    <p><b>手指は3Dで計算</b>手指モードは関節の位置を立体（3D）で推定して角度を出すので、手の向きによるずれが体より小さくなります。それでも指どうしが重なると精度が落ちます。</p>
+    <p><b>あくまで目安</b>映像から関節の位置を推定した簡易計測です。前後の比較や説明用に使い、診断には使わないでください。</p>
   </div>
 </section>
 </div>
@@ -186,23 +201,58 @@ const FRONT = [
 const SIDEMAP = {L:{ear:7,sh:11,el:13,wr:15,hip:23,kn:25,an:27,he:29,to:31}, R:{ear:8,sh:12,el:14,wr:16,hip:24,kn:26,an:28,he:30,to:32}};
 const BONES = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[27,29],[29,31],[27,31],[24,26],[26,28],[28,30],[30,32],[28,32],[7,11],[8,12]];
 
-const ang = (a,b,c) => { const ux=a.x-b.x, uy=a.y-b.y, vx=c.x-b.x, vy=c.y-b.y, d=Math.hypot(ux,uy)*Math.hypot(vx,vy); return d ? deg(Math.acos(Math.max(-1,Math.min(1,(ux*vx+uy*vy)/d)))) : null; };
+const HAND_BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[0,17],[17,18],[18,19],[19,20]];
+const FINGERS = [['母指','Pollex'],['示指','Index'],['中指','Digitus medius'],['環指','Digitus anularis'],['小指','Digitus minimus']];
+const handCache = {};
+function handMetrics(f){
+  if (handCache[f]) return handCache[f];
+  const [n] = FINGERS[f];
+  if (f === 0) return handCache[f] = [
+    {id:'h0cmc', jp:`${n}の開き`, la:'Art. carpometacarpea pollicis', kind:'vang', pts:[1,2,0,5], note:'人さし指の中手骨との角度'},
+    {id:'h0mcp', jp:`${n} MCP`, la:'Art. metacarpophalangea', kind:'flex', pts:[1,2,3]},
+    {id:'h0ip', jp:`${n} IP`, la:'Art. interphalangea', kind:'flex', pts:[2,3,4]},
+  ];
+  const b = 1 + f*4;
+  return handCache[f] = [
+    {id:`h${f}mcp`, jp:`${n} MCP`, la:'Art. metacarpophalangea', kind:'flex', pts:[0,b,b+1]},
+    {id:`h${f}pip`, jp:`${n} PIP`, la:'Art. interphalangea prox.', kind:'flex', pts:[b,b+1,b+2]},
+    {id:`h${f}dip`, jp:`${n} DIP`, la:'Art. interphalangea dist.', kind:'flex', pts:[b+1,b+2,b+3]},
+  ];
+}
+const sub = (a,b) => ({x:a.x-b.x, y:a.y-b.y, z:(a.z||0)-(b.z||0)});
+const vAng = (u,v) => { const d = Math.hypot(u.x,u.y,u.z)*Math.hypot(v.x,v.y,v.z); return d ? deg(Math.acos(Math.max(-1,Math.min(1,(u.x*v.x+u.y*v.y+u.z*v.z)/d)))) : null; };
+const ang = (a,b,c) => vAng(sub(a,b), sub(c,b));
+// One Euro filter: 速い動きには遅れず、止まっているときのぶれは強くおさえる
+class OneEuro {
+  constructor(mc = 1.0, beta = 0.02){ this.mc = mc; this.beta = beta; this.x = null; this.dx = 0; this.t = 0; }
+  al(c, dt){ const r = 2*Math.PI*c*dt; return r/(r+1); }
+  f(v, t){
+    if (this.x == null || t <= this.t || t - this.t > 500) { this.x = v; this.dx = 0; this.t = t; return v; }
+    const dt = (t - this.t)/1000; this.t = t;
+    this.dx += this.al(1, dt) * ((v - this.x)/dt - this.dx);
+    this.x += this.al(this.mc + this.beta*Math.abs(this.dx), dt) * (v - this.x);
+    return this.x;
+  }
+}
+let filters = {};
 const fromVert = (top,bot) => deg(Math.atan2(top.x-bot.x, bot.y-top.y));
 const mid = (a,b) => ({x:(a.x+b.x)/2, y:(a.y+b.y)/2});
 const KIND = {
   vert:(p,k) => k.dir * fromVert(p[0],p[1]),
   flex:p => 180 - ang(p[0],p[1],p[2]),
   ang:p => ang(p[0],p[1],p[2]),
+  vang:p => vAng(sub(p[1],p[0]), sub(p[3],p[2])),
   fppa:(p,k) => { const [h,n,a]=p, t=(n.y-h.y)/((a.y-h.y)||1e-6), lx=h.x+(a.x-h.x)*t, toward=Math.sign(k.midX-h.x)||1; return (Math.sign((n.x-lx)*toward)||1) * (180-ang(h,n,a)); },
   tilt:p => deg(Math.atan2(p[0].y-p[1].y, Math.abs(p[1].x-p[0].x))),
   lat:p => -fromVert(mid(p[0],p[1]), mid(p[2],p[3])),
 };
 
 // ---------- state ----------
-let view = 'side', sideSel = 'auto', src = 'demo', on = {};
-let landmarker = null, loading = null, smooth = null, lastVT = -1, lastTS = 0, camStream = null;
+let view = 'side', sideSel = 'auto', src = 'demo', on = {}, finger = 1, handSel = 'auto', curHand = '';
+let engines = {pose:null, hand:null}, loading = {}, smooth = null, lastVT = -1, lastTS = 0, camStream = null;
 let series = [], stats = {}, cur = {}, fpsN = 0, fpsT = performance.now(), fps = 0, detected = false, curSide = 'L', colors = {}, colorTick = 0;
-const metrics = () => view === 'side' ? SIDE : FRONT;
+const metrics = () => view === 'side' ? SIDE : view === 'front' ? FRONT : handMetrics(finger);
+const engKind = () => view === 'hand' ? 'hand' : 'pose';
 
 function readColors(){
   const p = $('probe');
@@ -214,18 +264,28 @@ function buildRows(){
   const ms = metrics();
   if (!Object.keys(on).some(k => ms.find(m => m.id === k))) { on = {}; ms.slice(0,4).forEach(m => on[m.id] = true); }
   $('rows').innerHTML = ms.map((m,i) => `<button class="row" data-id="${m.id}" aria-pressed="${!!on[m.id]}"><span class="sw" style="background:var(${COLORS[i]})"></span><span class="nm">${m.jp}<em>${m.la}${m.note ? ' · ' + m.note : ''}</em></span><span class="val"><span id="v_${m.id}">—</span><small id="s_${m.id}">最小 — / 最大 —</small></span></button>`).join('');
-  stats = {}; series = [];
+  stats = {}; series = []; filters = {};
   $('side').hidden = view !== 'side';
+  $('finger').hidden = $('handSel').hidden = view !== 'hand';
+  $('chip').textContent = view === 'hand' ? '見本の動き（合成した指の曲げ伸ばし）' : '見本の動き（合成したスクワット）';
   $('ratioTxt').innerHTML = view === 'side'
     ? '<b>体幹と脛の平行度</b>体幹の前傾 ÷ 脛の前傾。1.00 で平行。1より大きいと上体が倒れぎみ、小さいと膝が前に出ぎみ（スクワットの目安）。'
-    : '<b>膝の入りの左右差</b>左右の「膝の内への入り」の差。大きいほど片側に偏っています。';
+    : view === 'front' ? '<b>膝の入りの左右差</b>左右の「膝の内への入り」の差。大きいほど片側に偏っています。'
+    : finger === 0 ? '<b>IP ÷ MCP</b>親指のIPがMCPに対してどれだけ曲がっているか。1.00 で同じ角度。'
+    : '<b>DIP ÷ PIP</b>指を曲げるとき、DIPがPIPにどれだけついて曲がるか。1.00 で同じ角度、小さいほどDIPが曲がっていません。';
 }
 $('rows').addEventListener('click', e => { const b = e.target.closest('.row'); if (!b) return; on[b.dataset.id] = !on[b.dataset.id]; b.setAttribute('aria-pressed', !!on[b.dataset.id]); save(); });
 
 // ---------- pose → values ----------
-function compute(P, aspect){
+function compute(P, aspect, Wd){
   const out = {};
   if (!P) return out;
+  if (view === 'hand') {
+    // 手指は3D（ワールド座標、メートル単位）で角度を出す。手の向きによる見かけのずれが小さい
+    const g = i => Wd ? Wd[i] : {x:P[i].x*aspect, y:P[i].y, z:0};
+    for (const m of metrics()) { m._idx = m.pts; out[m.id] = KIND[m.kind](m.pts.map(g), {}); }
+    return out;
+  }
   const g = i => { const l = P[i]; return l && (l.visibility ?? 1) > 0.5 ? {x:l.x*aspect, y:l.y} : null; };
   let S = null, dir = 1;
   if (view === 'side') {
@@ -246,6 +306,32 @@ function compute(P, aspect){
 }
 
 // ---------- demo motion ----------
+function demoHand(t){
+  // 手の立体モデル（メートル）。指はx軸まわりに手のひら側(+z)へ曲がる
+  const r = Math.PI/180, ph = s => (1 - Math.cos(Math.max(0, t - s) * 2*Math.PI/3)) / 2;
+  const W = Array.from({length:21}, () => ({x:0, y:0, z:0}));
+  const base = [[.03,-.03,0],[.026,-.092,0],[.006,-.097,0],[-.014,-.09,0],[-.032,-.08,0]];
+  const lens = [[.04,.032,.028],[.044,.026,.021],[.048,.029,.022],[.045,.027,.021],[.036,.021,.019]];
+  const flex = [[25,30,35],[62,98,70],[66,100,72],[64,96,66],[60,90,62]];
+  for (let f = 0; f < 5; f++) {
+    const p = ph(f === 1 ? 0 : .12*f), b = 1 + f*4;
+    let q = {x:base[f][0], y:base[f][1], z:0}; W[b] = q;
+    let phi = 0, spread = f === 0 ? -48*r : -Math.atan2(base[f][0], -base[f][1]);
+    for (let j = 0; j < 3; j++) {
+      phi += flex[f][j] * p * r;
+      const L = lens[f][j];
+      const dir = {x:Math.sin(spread)*Math.cos(phi), y:-Math.cos(spread)*Math.cos(phi), z:Math.sin(phi)};
+      q = {x:q.x + L*dir.x, y:q.y + L*dir.y, z:q.z + L*dir.z}; W[b+j+1] = q;
+    }
+  }
+  const ry = 62*r, rx = -10*r, A = .75, k = 4;
+  const img = W.map(w => {
+    const x1 = w.x*Math.cos(ry) + w.z*Math.sin(ry), z1 = -w.x*Math.sin(ry) + w.z*Math.cos(ry);
+    const y2 = w.y*Math.cos(rx) - z1*Math.sin(rx);
+    return {x:.47 + x1*k/A, y:.8 + y2*k, visibility:1};
+  });
+  return {img, W};
+}
 function demoPose(t){
   const A = 0.75, r = Math.PI/180, p = (1 - Math.cos(t * 2 * Math.PI / 3.4)) / 2;
   const out = Array.from({length:33}, () => ({x:.5, y:.5, visibility:0}));
@@ -293,7 +379,7 @@ function draw(P, mirror){
     ctx.save(); if (mirror) { ctx.translate(W,0); ctx.scale(-1,1); }
     ctx.drawImage(vid, 0, 0, W, H); ctx.restore();
     ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.fillRect(0,0,W,H);
-  } else {
+  } else if (view !== 'hand') {
     ctx.strokeStyle = colors['--line']; ctx.lineWidth = 1*u; ctx.setLineDash([]);
     ctx.beginPath(); ctx.moveTo(0, H*.9); ctx.lineTo(W, H*.9); ctx.stroke();
   }
@@ -301,13 +387,14 @@ function draw(P, mirror){
   const px = i => { const l = P[i]; return {x:(mirror ? 1-l.x : l.x)*W, y:l.y*H, v:l.visibility ?? 1}; };
   const bodyCol = src === 'demo' ? colors['--ink'] : '#ffffff';
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  for (const [a,b] of BONES) {
+  const isHand = view === 'hand';
+  for (const [a,b] of isHand ? HAND_BONES : BONES) {
     const A = px(a), B = px(b); if (A.v < .5 || B.v < .5) continue;
-    ctx.strokeStyle = bodyCol; ctx.globalAlpha = .5; ctx.lineWidth = 3*u;
+    ctx.strokeStyle = bodyCol; ctx.globalAlpha = .5; ctx.lineWidth = (isHand ? 2.5 : 3)*u;
     ctx.beginPath(); ctx.moveTo(A.x,A.y); ctx.lineTo(B.x,B.y); ctx.stroke();
   }
   ctx.globalAlpha = 1;
-  for (let i = 0; i < 33; i++) { const A = px(i); if (A.v < .5 || (i > 0 && i < 7) || (i > 8 && i < 11) || (i > 16 && i < 23)) continue; ctx.fillStyle = bodyCol; ctx.beginPath(); ctx.arc(A.x, A.y, 3.5*u, 0, 7); ctx.fill(); }
+  for (let i = 0; i < P.length; i++) { const A = px(i); if (A.v < .5 || (!isHand && ((i > 0 && i < 7) || (i > 8 && i < 11) || (i > 16 && i < 23)))) continue; ctx.fillStyle = bodyCol; ctx.beginPath(); ctx.arc(A.x, A.y, (isHand ? 3 : 3.5)*u, 0, 7); ctx.fill(); }
 
   const ms = metrics(), labels = [];
   ms.forEach((m, i) => {
@@ -325,11 +412,13 @@ function draw(P, mirror){
     } else if (m.kind === 'lat') {
       const S = mid(pts[0],pts[1]), Hh = mid(pts[2],pts[3]);
       line(Hh,S); dashed(Hh, {x:Hh.x, y:S.y}, c, u); anchor = mid(S,Hh);
+    } else if (m.kind === 'vang') {
+      line(pts[0],pts[1]); dashed(pts[2],pts[3],c,u); anchor = pts[1];
     } else {
-      const [a,b,cc] = pts; line(a,b); line(b,cc);
-      arc(b, Math.atan2(a.y-b.y, a.x-b.x), Math.atan2(cc.y-b.y, cc.x-b.x), 26*u, c, u); anchor = b;
+      const [a,b,cc] = pts, rr = (isHand ? 16 : 26)*u; ctx.lineWidth = (isHand ? 3.5 : 4.5)*u; line(a,b); line(b,cc);
+      arc(b, Math.atan2(a.y-b.y, a.x-b.x), Math.atan2(cc.y-b.y, cc.x-b.x), rr, c, u); anchor = b;
     }
-    ctx.beginPath(); ctx.arc(anchor.x, anchor.y, 6*u, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(anchor.x, anchor.y, (isHand ? 4.5 : 6)*u, 0, 7); ctx.fill();
     labels.push({m, c, a:anchor});
   });
   placeLabels(labels, W, H, u);
@@ -408,33 +497,51 @@ function updatePanel(force){
   }
   let r = '—';
   if (view === 'side') { const a = cur.trunk, b = cur.tibia; if (a != null && b != null && b > 5) r = (a/b).toFixed(2); }
-  else { const a = cur.kneeL, b = cur.kneeR; if (a != null && b != null) r = Math.abs(a-b).toFixed(1) + '°'; }
+  else if (view === 'front') { const a = cur.kneeL, b = cur.kneeR; if (a != null && b != null) r = Math.abs(a-b).toFixed(1) + '°'; }
+  else { const ms = metrics(), a = cur[ms[2].id], b = cur[ms[1].id]; if (a != null && b != null && b > 10) r = (a/b).toFixed(2); }
   $('ratio').textContent = r;
   const where = src === 'demo' ? '見本の動き' : src === 'cam' ? 'カメラ' : '動画';
-  const who = src === 'demo' ? '' : landmarker ? (detected ? '：人物を検出中' : '：人物が映っていません') : '：解析エンジンを読み込み中';
-  const sideTxt = view === 'side' ? ` · ${curSide === 'L' ? '左' : '右'}側を解析` : ' · 正面';
+  const what = view === 'hand' ? '手' : '人物';
+  const who = src === 'demo' ? '' : engines[engKind()] ? (detected ? `：${what}を検出中` : `：${what}が映っていません`) : '：解析エンジンを読み込み中';
+  const sideTxt = view === 'side' ? ` · ${curSide === 'L' ? '左' : '右'}側を解析` : view === 'front' ? ' · 正面' : ` · ${curHand ? curHand + 'の' : ''}${FINGERS[finger][0]}（3D）`;
   $('status').textContent = `${where}${who}${sideTxt} · ${fps} コマ/秒`;
   drawChart();
 }
 
 // ---------- main loop ----------
 const t0 = performance.now();
+let worldW = null;
 function loop(){
   requestAnimationFrame(loop);
   if (++colorTick % 90 === 1) readColors();
-  let P = null, aspect = .75, fresh = false;
-  if (src === 'demo') { P = demoPose((performance.now()-t0)/1000); fresh = true; detected = true; }
+  let P = null, aspect = .75, fresh = false, still = false;
+  const isHand = view === 'hand', eng = engines[engKind()];
+  if (src === 'demo') {
+    const t = (performance.now()-t0)/1000;
+    if (isHand) { const d = demoHand(t); P = d.img; worldW = d.W; } else { P = demoPose(t); worldW = null; }
+    fresh = true; detected = true;
+  }
   else if (vid.readyState >= 2 && vid.videoWidth) {
     aspect = vid.videoWidth / vid.videoHeight;
-    if (landmarker && (src === 'cam' || vid.currentTime !== lastVT)) {
+    if (eng && (src === 'cam' || vid.currentTime !== lastVT)) {
       lastVT = vid.currentTime; lastTS = Math.max(lastTS + 1, performance.now());
       try {
-        const r = landmarker.detectForVideo(vid, lastTS), raw = r.landmarks && r.landmarks[0];
-        detected = !!raw; fresh = true;
+        const r = eng.detectForVideo(vid, lastTS);
+        let k = 0;
+        if (isHand) {
+          // 右手・左手の判定は映像が鏡像かどうかで逆になるため、画面上の位置で選ぶ
+          const mir = src === 'cam' && facing === 'user';
+          const xs = (r.landmarks || []).map(h => mir ? 1 - h[0].x : h[0].x);
+          if (handSel !== 'auto' && xs.length) { k = xs.indexOf(handSel === 'L' ? Math.min(...xs) : Math.max(...xs)); }
+          curHand = k >= 0 && xs[k] != null ? (xs.length > 1 ? (xs[k] === Math.min(...xs) ? '画面左の手' : '画面右の手') : '') : '';
+          worldW = k >= 0 && r.worldLandmarks ? r.worldLandmarks[k] : null;
+        }
+        const raw = k >= 0 && r.landmarks ? r.landmarks[k] : null;
+        detected = !!raw; fresh = true; still = vid.paused;
         if (raw) {
-          const a = vid.paused ? 1 : .55;
-          smooth = smooth ? raw.map((l,i) => ({x:smooth[i].x+(l.x-smooth[i].x)*a, y:smooth[i].y+(l.y-smooth[i].y)*a, visibility:l.visibility})) : raw.map(l => ({...l}));
-        } else smooth = null;
+          const a = vid.paused ? 1 : isHand ? .7 : .55;
+          smooth = smooth && smooth.length === raw.length ? raw.map((l,i) => ({x:smooth[i].x+(l.x-smooth[i].x)*a, y:smooth[i].y+(l.y-smooth[i].y)*a, visibility:l.visibility})) : raw.map(l => ({...l}));
+        } else { smooth = null; worldW = null; }
       } catch (e) { console.error(e); }
     }
     P = smooth;
@@ -442,7 +549,13 @@ function loop(){
   }
   if (fresh) {
     fpsN++;
-    cur = compute(P, aspect);
+    const rawVals = compute(P, aspect, worldW), ft = src === 'file' ? vid.currentTime*1000 : performance.now();
+    cur = {};
+    for (const k in rawVals) {
+      const v = rawVals[k];
+      if (v == null || still || src === 'demo') { cur[k] = v; if (still) filters[k] = null; continue; }
+      cur[k] = (filters[k] || (filters[k] = new OneEuro(isHand ? 1.2 : 1.0, isHand ? 0.03 : 0.02))).f(v, ft);
+    }
     const now = performance.now();
     series.push({t:now, v:{...cur}}); while (series.length && now - series[0].t > 10500) series.shift();
     for (const k in cur) { const v = cur[k]; if (v == null) continue; const s = stats[k] || (stats[k] = {min:v, max:v}); s.min = Math.min(s.min, v); s.max = Math.max(s.max, v); }
@@ -453,30 +566,34 @@ function loop(){
 }
 
 // ---------- engine ----------
-function loadEngine(){
-  if (loading) return loading;
-  $('load').hidden = false;
-  loading = (async () => {
-    const res = await fetch('./lib/pose_full.b64.txt');
-    const total = 12530933, reader = res.body.getReader(), parts = []; let got = 0;
-    for (;;) { const {done, value} = await reader.read(); if (done) break; parts.push(value); got += value.length; $('loadBar').style.width = Math.min(100, got/total*100) + '%'; $('loadTxt').textContent = `骨格モデルを読み込み中 ${Math.min(100, Math.round(got/total*100))}%`; }
+const MODELS = {pose:{file:'pose_full.b64.txt', size:12530933, name:'体の骨格モデル'}, hand:{file:'hand.b64.txt', size:10425477, name:'手指の骨格モデル'}};
+function loadEngine(kind = engKind()){
+  if (loading[kind]) return loading[kind];
+  const M = MODELS[kind];
+  $('load').hidden = false; $('loadBar').style.width = '0';
+  return loading[kind] = (async () => {
+    const res = await fetch('./lib/' + M.file);
+    const total = M.size, reader = res.body.getReader(), parts = []; let got = 0;
+    for (;;) { const {done, value} = await reader.read(); if (done) break; parts.push(value); got += value.length; $('loadBar').style.width = Math.min(100, got/total*100) + '%'; $('loadTxt').textContent = `${M.name}を読み込み中 ${Math.min(100, Math.round(got/total*100))}%`; }
     const raw = new Uint8Array(got); let o = 0; for (const p of parts) { raw.set(p, o); o += p.length; }
     const bin = atob(new TextDecoder().decode(raw).replace(/\s+/g, ''));
     const buf = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
     $('loadTxt').textContent = '解析エンジンを起動中…';
-    const {FilesetResolver, PoseLandmarker} = await import('./lib/vision_bundle.mjs');
+    const {FilesetResolver, PoseLandmarker, HandLandmarker} = await import('./lib/vision_bundle.mjs');
     const fs = await FilesetResolver.forVisionTasks(new URL('./lib', location.href).href.replace(/\/$/, ''));
-    const opts = d => ({baseOptions:{modelAssetBuffer:buf, delegate:d}, runningMode:'VIDEO', numPoses:1, minPoseDetectionConfidence:.5, minPosePresenceConfidence:.5, minTrackingConfidence:.5});
-    try { landmarker = await PoseLandmarker.createFromOptions(fs, opts('GPU')); }
-    catch (e) { landmarker = await PoseLandmarker.createFromOptions(fs, opts('CPU')); }
+    const Task = kind === 'hand' ? HandLandmarker : PoseLandmarker;
+    const opts = d => kind === 'hand'
+      ? {baseOptions:{modelAssetBuffer:buf, delegate:d}, runningMode:'VIDEO', numHands:2, minHandDetectionConfidence:.5, minHandPresenceConfidence:.5, minTrackingConfidence:.5}
+      : {baseOptions:{modelAssetBuffer:buf, delegate:d}, runningMode:'VIDEO', numPoses:1, minPoseDetectionConfidence:.5, minPosePresenceConfidence:.5, minTrackingConfidence:.5};
+    try { engines[kind] = await Task.createFromOptions(fs, opts('GPU')); }
+    catch (e) { engines[kind] = await Task.createFromOptions(fs, opts('CPU')); }
     $('load').hidden = true;
-  })().catch(e => { console.error(e); $('loadTxt').textContent = '解析エンジンを読み込めませんでした。ページを開き直してください。'; loading = null; throw e; });
-  return loading;
+  })().catch(e => { console.error(e); $('loadTxt').textContent = '解析エンジンを読み込めませんでした。ページを開き直してください。'; loading[kind] = null; });
 }
 
 // ---------- sources ----------
 function setSrc(s){
-  src = s; smooth = null; stats = {}; series = []; lastVT = -1;
+  src = s; smooth = null; worldW = null; stats = {}; series = []; filters = {}; lastVT = -1;
   $('srcDemo').setAttribute('aria-pressed', s === 'demo'); $('srcCam').setAttribute('aria-pressed', s === 'cam');
   $('vctl').classList.toggle('on', s === 'file');
   $('chip').hidden = s !== 'demo';
@@ -524,9 +641,13 @@ $('fwd').onclick = () => { vid.pause(); vid.currentTime = Math.min(vid.duration 
 $('speed').onchange = () => { vid.playbackRate = +$('speed').value; };
 
 // ---------- view ----------
-function setView(v){ view = v; $('vSide').setAttribute('aria-pressed', v === 'side'); $('vFront').setAttribute('aria-pressed', v === 'front'); on = {}; buildRows(); updatePanel(true); save(); }
+function pressView(){ for (const [id,v] of [['vSide','side'],['vFront','front'],['vHand','hand']]) $(id).setAttribute('aria-pressed', view === v); }
+function setView(v){ view = v; pressView(); on = {}; smooth = null; worldW = null; buildRows(); updatePanel(true); save(); if (src !== 'demo') loadEngine(); }
 $('vSide').onclick = () => setView('side');
 $('vFront').onclick = () => setView('front');
+$('vHand').onclick = () => setView('hand');
+$('finger').onchange = () => { finger = +$('finger').value; on = {}; buildRows(); updatePanel(true); save(); };
+$('handSel').onchange = () => { handSel = $('handSel').value; stats = {}; filters = {}; save(); };
 $('side').onchange = () => { sideSel = $('side').value; stats = {}; save(); };
 
 // ---------- actions ----------
@@ -544,7 +665,7 @@ function renderSnaps(){
 }
 $('copy').onclick = async () => {
   const ms = metrics(), d = new Date();
-  const lines = [`動作解析の結果（${d.getFullYear()}/${d.getMonth()+1}/${d.getDate()} ${d.toLocaleTimeString('ja-JP')}）`, `撮り方：${view === 'side' ? `横から（${curSide === 'L' ? '左' : '右'}側）` : '正面から'}`, ''];
+  const lines = [`動作解析の結果（${d.getFullYear()}/${d.getMonth()+1}/${d.getDate()} ${d.toLocaleTimeString('ja-JP')}）`, `撮り方：${view === 'side' ? `横から（${curSide === 'L' ? '左' : '右'}側）` : view === 'front' ? '正面から' : `手指（${curHand ? curHand + '・' : ''}${FINGERS[finger][0]}、3Dで計算）`}`, ''];
   for (const m of ms) { const s = stats[m.id]; lines.push(`${m.jp}${m.note ? '（' + m.note + '）' : ''}：最小 ${s ? fmt(m,s.min) : '—'} / 最大 ${s ? fmt(m,s.max) : '—'} / 振れ幅 ${s ? Math.round(s.max-s.min) + '°' : '—'}`); }
   lines.push(`${view === 'side' ? '体幹と脛の平行度' : '膝の入りの左右差'}（今）：${$('ratio').textContent}`);
   if (snaps.length) { lines.push('', '残した瞬間'); for (const s of snaps.slice().reverse()) lines.push(`・${s.time}${s.vt ? '（動画 ' + s.vt + '）' : ''}　` + s.vals.map(([a,b]) => `${a} ${b}`).join('、')); }
@@ -556,13 +677,13 @@ let tt; function toast(msg, ms = 2200){ const t = $('toast'); t.textContent = ms
 
 // ---------- keep settings across reloads ----------
 const hot = window.claude?.hot;
-function save(){ hot?.snapshot?.(() => ({view, sideSel, on})); try { localStorage.setItem('kdk-settings', JSON.stringify({view, sideSel})); } catch (e) {} }
+function save(){ hot?.snapshot?.(() => ({view, sideSel, on, finger, handSel})); try { localStorage.setItem('kdk-settings', JSON.stringify({view, sideSel, finger, handSel})); } catch (e) {} }
 function start(d){
   let saved = d && d.view ? d : null;
   if (!saved) { try { saved = JSON.parse(localStorage.getItem('kdk-settings') || 'null'); } catch (e) {} }
-  if (saved) { view = saved.view === 'front' ? 'front' : 'side'; sideSel = ['auto','L','R'].includes(saved.sideSel) ? saved.sideSel : 'auto'; if (saved.on) on = saved.on; }
+  if (saved) { view = ['front','hand'].includes(saved.view) ? saved.view : 'side'; finger = [0,1,2,3,4].includes(saved.finger) ? saved.finger : 1; handSel = ['auto','L','R'].includes(saved.handSel) ? saved.handSel : 'auto'; sideSel = ['auto','L','R'].includes(saved.sideSel) ? saved.sideSel : 'auto'; if (saved.on) on = saved.on; }
   $('side').value = sideSel;
-  $('vSide').setAttribute('aria-pressed', view === 'side'); $('vFront').setAttribute('aria-pressed', view === 'front');
+  pressView(); $('finger').value = finger; $('handSel').value = handSel;
   readColors(); buildRows(); sizeCanvas(600, 800); loop();
 }
 hot?.ready ? hot.ready(start) : start(hot?.data ?? {});
