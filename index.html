@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>かんたん動作解析</title>
-<meta name="claude:search" content="スマホで撮った動画やカメラ映像から骨格を推定し、体幹の前傾・股関節・膝関節の屈曲や膝の内側への入りなどの角度、手指モードでは指のMCP・PIP・DIP関節の曲がりを3Dで推定してその場で表示する簡易動作解析ツール。映像に骨格と角度のラベルを重ね、角度の推移グラフ、最小・最大、気になる瞬間の記録とコピーができる。暗い画面に解剖図風の引き出し線ラベルが並ぶ見た目。モーションキャプチャ、姿勢分析、スクワット分析アプリ。">
+<meta name="claude:search" content="スマホで撮った動画やカメラ映像から骨格を推定し、体幹の前傾・股関節・膝関節の屈曲や膝の内側への入りなどの角度、手指モードでは指のMCP・PIP・DIP関節の曲がりを3Dで推定してその場で表示する簡易動作解析ツール。映像に骨格と角度のラベルを重ね、角度の推移グラフ、最小・最大、骨格と角度が入った写真の撮影・保存（タイマー付き）、結果のコピーができる。暗い画面に解剖図風の引き出し線ラベルが並ぶ見た目。モーションキャプチャ、姿勢分析、スクワット分析アプリ。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@600;800&family=Zen+Kaku+Gothic+New:wght@400;500;700&family=Cormorant+Garamond:ital,wght@1,500;1,600&display=swap">
 <style>
@@ -62,7 +62,15 @@ aside h2,section h2{font:600 18px/1.3 var(--serif);margin:0 0 8px}
 section{margin-top:28px;border-top:1px solid var(--line);padding-top:18px}
 #snaps{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px}
 .snap{background:var(--panel);border-radius:14px;overflow:hidden;font-size:13px}
-.snap img{display:block;width:100%;aspect-ratio:3/4;object-fit:cover;background:var(--stage)}
+.snap img{display:block;width:100%;height:auto;background:var(--stage);cursor:zoom-in}
+.snap button{margin-top:10px;min-height:40px}
+#count{position:absolute;inset:0;display:grid;place-items:center;font:800 min(30vw,180px)/1 var(--serif);color:#fff;text-shadow:0 4px 30px rgba(0,0,0,.6);pointer-events:none}
+#flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
+#flash.on{animation:fl .45s ease-out}
+@keyframes fl{from{opacity:.85}to{opacity:0}}
+dialog#shot{max-width:min(94vw,720px);width:100%;border:0;border-radius:18px;padding:14px;background:var(--bg);color:var(--ink)}
+dialog#shot::backdrop{background:rgba(0,0,0,.6)}
+#shotImg{display:block;width:100%;max-height:68vh;object-fit:contain;border-radius:10px;margin-bottom:12px}
 .snap div{padding:8px 12px 12px}
 .snap ul{margin:4px 0 0;padding:0;list-style:none;display:grid;grid-template-columns:1fr auto;gap:0 8px}
 .snap li{display:contents}
@@ -72,7 +80,7 @@ section{margin-top:28px;border-top:1px solid var(--line);padding-top:18px}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:16px;width:max-content;max-width:min(90vw,520px);font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}
 #toast.on{opacity:1}
 #copybox{width:100%;min-height:120px;font:13px/1.5 ui-monospace,monospace;display:none;margin-top:10px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px}
-@media(prefers-reduced-motion:reduce){#toast{transition:none}}
+@media(prefers-reduced-motion:reduce){#toast{transition:none}#flash.on{animation:none}}
 </style>
 </head>
 <body>
@@ -120,6 +128,8 @@ section{margin-top:28px;border-top:1px solid var(--line);padding-top:18px}
     <div class="stage">
       <canvas id="cv" width="600" height="800" aria-label="映像と骨格・角度の表示"></canvas>
       <span id="chip">見本の動き（合成したスクワット）</span>
+      <div id="count" hidden></div>
+      <div id="flash"></div>
       <div id="load" hidden><span id="loadTxt">解析エンジンを読み込み中</span><i><b id="loadBar"></b></i></div>
     </div>
     <div id="vctl">
@@ -147,7 +157,12 @@ section{margin-top:28px;border-top:1px solid var(--line);padding-top:18px}
     <canvas id="chart" aria-label="角度の推移（直近10秒）"></canvas>
     <p class="empty" style="font-size:13px;margin:6px 0 14px">線は直近10秒の推移。行を押すと、グラフと映像のラベルに出す角度を切りかえます。</p>
     <div class="bar">
-      <button id="snap">この瞬間を残す</button>
+      <button id="snap">写真を撮る</button>
+      <select id="timer" aria-label="写真のタイマー">
+        <option value="0">すぐ撮る</option>
+        <option value="3">3秒後に撮る</option>
+        <option value="5">5秒後に撮る</option>
+      </select>
       <button id="reset">最小・最大をリセット</button>
       <button id="copy">結果をコピー</button>
     </div>
@@ -156,8 +171,8 @@ section{margin-top:28px;border-top:1px solid var(--line);padding-top:18px}
 </main>
 
 <section>
-  <h2>残した瞬間</h2>
-  <div id="snaps"><p class="empty">「この瞬間を残す」を押すと、その時の映像と角度がここに並びます（このページを閉じると消えます）。</p></div>
+  <h2>撮った写真</h2>
+  <div id="snaps"><p class="empty">「写真を撮る」を押すと、骨格と角度が入った写真がここに並びます。「保存する」で端末に保存できます（保存しないとページを閉じたときに消えます）。</p></div>
 </section>
 
 <section>
@@ -172,6 +187,14 @@ section{margin-top:28px;border-top:1px solid var(--line);padding-top:18px}
   </div>
 </section>
 </div>
+<dialog id="shot" aria-label="撮った写真">
+  <img id="shotImg" alt="">
+  <div class="bar">
+    <button id="shotSave">保存する</button>
+    <button id="shotClose">閉じる</button>
+  </div>
+  <p class="empty" style="font-size:13px;margin:8px 0 0">スマホは「保存する」→「画像を保存」で写真アプリに入ります。うまくいかないときは写真を長押しして保存してください。</p>
+</dialog>
 <div id="toast" role="status"></div>
 <span id="probe" hidden></span>
 
@@ -653,22 +676,77 @@ $('side').onchange = () => { sideSel = $('side').value; stats = {}; save(); };
 // ---------- actions ----------
 $('reset').onclick = () => { stats = {}; updatePanel(true); toast('最小・最大をリセットしました'); };
 const snaps = [];
+const pad2 = n => String(n).padStart(2, '0');
+// 映像＋骨格＋角度ラベルに、下の帯で日時と全部の角度を書き足した1枚の写真を作る
+function makePhoto(){
+  const ms = metrics(), d = new Date(), W = cv.width, u = W / 600;
+  const colsN = W > 900 ? 3 : 2, rowsN = Math.ceil((ms.length + 1) / colsN), lh = 30*u, foot = 56*u + rowsN*lh;
+  const c = document.createElement('canvas'); c.width = W; c.height = cv.height + foot;
+  const g = c.getContext('2d');
+  g.fillStyle = '#111318'; g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(cv, 0, 0);
+  const how = view === 'side' ? `横から（${curSide === 'L' ? '左' : '右'}側）` : view === 'front' ? '正面から' : `手指・${curHand ? curHand + '・' : ''}${FINGERS[finger][0]}`;
+  const stamp = `${d.getFullYear()}/${pad2(d.getMonth()+1)}/${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  g.textBaseline = 'top'; g.fillStyle = '#f1ede6'; g.font = `700 ${16*u}px "Zen Kaku Gothic New",sans-serif`;
+  g.fillText(`かんたん動作解析 · ${how}`, 16*u, cv.height + 14*u);
+  g.fillStyle = '#9c9ca6'; g.font = `400 ${13*u}px "Zen Kaku Gothic New",sans-serif`; g.textAlign = 'right';
+  g.fillText(stamp + (src === 'file' ? `（動画 ${vid.currentTime.toFixed(2)}秒）` : ''), W - 16*u, cv.height + 17*u); g.textAlign = 'left';
+  const items = ms.map((m,i) => [m.jp, fmt(m, cur[m.id]), colOf(i)]);
+  items.push([view === 'side' ? '体幹と脛の平行度' : view === 'front' ? '膝の入りの左右差' : (finger === 0 ? 'IP ÷ MCP' : 'DIP ÷ PIP'), $('ratio').textContent, colors['--c2']]);
+  const cw = (W - 32*u) / colsN;
+  items.forEach(([n, v, col], i) => {
+    const x = 16*u + (i % colsN) * cw, y = cv.height + 46*u + Math.floor(i / colsN) * lh;
+    g.fillStyle = col; g.fillRect(x, y + 9*u, 14*u, 3*u);
+    g.fillStyle = '#d9d5ce'; g.font = `500 ${13*u}px "Zen Kaku Gothic New",sans-serif`; g.fillText(n, x + 20*u, y + 2*u);
+    g.fillStyle = '#f1ede6'; g.font = `800 ${18*u}px "Shippori Mincho B1",serif`; g.textAlign = 'right'; g.fillText(v, x + cw - 14*u, y - 1*u); g.textAlign = 'left';
+  });
+  const file = `動作解析_${d.getFullYear()}${pad2(d.getMonth()+1)}${pad2(d.getDate())}_${pad2(d.getHours())}${pad2(d.getMinutes())}${pad2(d.getSeconds())}.jpg`;
+  return {canvas:c, url:c.toDataURL('image/jpeg', .9), file, time:d.toLocaleTimeString('ja-JP'), vt: src === 'file' ? vid.currentTime.toFixed(2) + '秒' : '', vals: ms.map(m => [m.jp, fmt(m, cur[m.id])])};
+}
+function takePhoto(){
+  let s; try { s = makePhoto(); } catch (e) { console.error(e); toast('写真を作れませんでした'); return; }
+  s.canvas.toBlob(b => { s.blob = b; }, 'image/jpeg', .9);
+  snaps.unshift(s); renderSnaps(); openShot(s);
+  const fl = $('flash'); fl.classList.remove('on'); void fl.offsetWidth; fl.classList.add('on');
+}
+let counting = false;
 $('snap').onclick = () => {
-  const ms = metrics();
-  let img = ''; try { const c = document.createElement('canvas'), s = 420 / cv.width; c.width = 420; c.height = Math.round(cv.height*s); c.getContext('2d').drawImage(cv, 0, 0, c.width, c.height); img = c.toDataURL('image/jpeg', .75); } catch (e) {}
-  snaps.unshift({time: new Date().toLocaleTimeString('ja-JP'), vt: src === 'file' ? vid.currentTime.toFixed(2) + '秒' : '', src, view, img, vals: ms.map(m => [m.jp, fmt(m, cur[m.id])]), ratio: $('ratio').textContent});
-  renderSnaps(); toast('この瞬間を残しました');
+  if (counting) return;
+  const n = +$('timer').value;
+  if (!n) { takePhoto(); return; }
+  counting = true; let left = n; const el = $('count'); el.hidden = false; el.textContent = left;
+  const iv = setInterval(() => { left--; if (left > 0) { el.textContent = left; return; } clearInterval(iv); el.hidden = true; counting = false; takePhoto(); }, 1000);
 };
+function openShot(s){
+  $('shotImg').src = s.url; $('shotImg').alt = `撮った写真（${s.time}）`;
+  $('shotSave').onclick = () => saveShot(s);
+  const dlg = $('shot'); try { dlg.showModal(); } catch (e) { dlg.setAttribute('open', ''); }
+}
+$('shotClose').onclick = () => { const dlg = $('shot'); try { dlg.close(); } catch (e) { dlg.removeAttribute('open'); } };
+async function saveShot(s){
+  const blob = s.blob || await new Promise(r => s.canvas.toBlob(r, 'image/jpeg', .9));
+  const f = new File([blob], s.file, {type:'image/jpeg'});
+  // スマホは共有メニュー（「画像を保存」で写真アプリへ）、PCはダウンロード
+  if (navigator.canShare && navigator.canShare({files:[f]}) && /iPhone|iPad|Android|Mobile/i.test(navigator.userAgent)) {
+    try { await navigator.share({files:[f]}); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  try {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = s.file;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    toast(window.top !== window.self ? '保存できないときは、写真を長押し（右クリック）して保存してください' : '写真を保存しました', 4000);
+  } catch (e) { toast('写真を長押し（右クリック）して保存してください', 4000); }
+}
 function renderSnaps(){
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  $('snaps').innerHTML = snaps.map(s => `<div class="snap">${s.img ? `<img src="${s.img}" alt="残した瞬間の映像">` : ''}<div><b>${esc(s.time)}${s.vt ? ' · 動画 ' + esc(s.vt) : ''}</b><ul>${s.vals.map(([a,b]) => `<li><span>${esc(a)}</span><span>${esc(b)}</span></li>`).join('')}</ul></div></div>`).join('');
+  $('snaps').innerHTML = snaps.map((s,i) => `<div class="snap"><img src="${s.url}" alt="撮った写真"><div><b>${esc(s.time)}${s.vt ? ' · 動画 ' + esc(s.vt) : ''}</b><ul>${s.vals.map(([a,b]) => `<li><span>${esc(a)}</span><span>${esc(b)}</span></li>`).join('')}</ul><button data-i="${i}" class="snapSave">保存する</button></div></div>`).join('');
 }
+$('snaps').addEventListener('click', e => { const b = e.target.closest('.snapSave'); if (b) saveShot(snaps[+b.dataset.i]); else { const im = e.target.closest('.snap img'); if (im) openShot(snaps[[...$('snaps').querySelectorAll('.snap img')].indexOf(im)]); } });
 $('copy').onclick = async () => {
   const ms = metrics(), d = new Date();
   const lines = [`動作解析の結果（${d.getFullYear()}/${d.getMonth()+1}/${d.getDate()} ${d.toLocaleTimeString('ja-JP')}）`, `撮り方：${view === 'side' ? `横から（${curSide === 'L' ? '左' : '右'}側）` : view === 'front' ? '正面から' : `手指（${curHand ? curHand + '・' : ''}${FINGERS[finger][0]}、3Dで計算）`}`, ''];
   for (const m of ms) { const s = stats[m.id]; lines.push(`${m.jp}${m.note ? '（' + m.note + '）' : ''}：最小 ${s ? fmt(m,s.min) : '—'} / 最大 ${s ? fmt(m,s.max) : '—'} / 振れ幅 ${s ? Math.round(s.max-s.min) + '°' : '—'}`); }
   lines.push(`${view === 'side' ? '体幹と脛の平行度' : '膝の入りの左右差'}（今）：${$('ratio').textContent}`);
-  if (snaps.length) { lines.push('', '残した瞬間'); for (const s of snaps.slice().reverse()) lines.push(`・${s.time}${s.vt ? '（動画 ' + s.vt + '）' : ''}　` + s.vals.map(([a,b]) => `${a} ${b}`).join('、')); }
+  if (snaps.length) { lines.push('', '撮った写真'); for (const s of snaps.slice().reverse()) lines.push(`・${s.time}${s.vt ? '（動画 ' + s.vt + '）' : ''}　` + s.vals.map(([a,b]) => `${a} ${b}`).join('、')); }
   const text = lines.join('\n');
   try { await navigator.clipboard.writeText(text); toast('結果をコピーしました'); $('copybox').style.display = 'none'; }
   catch (e) { const b = $('copybox'); b.value = text; b.style.display = 'block'; b.focus(); b.select(); toast('下の枠の文字を選んでコピーしてください'); }
