@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>かんたん動作解析</title>
+<meta name="claude:search" content="スマホで撮った動画やカメラ映像から骨格を推定し、体幹の前傾・股関節・膝関節の屈曲や膝の内側への入りなどの角度をその場で表示する簡易動作解析ツール。映像に骨格と角度のラベルを重ね、角度の推移グラフ、最小・最大、気になる瞬間の記録とコピーができる。暗い画面に解剖図風の引き出し線ラベルが並ぶ見た目。モーションキャプチャ、姿勢分析、スクワット分析アプリ。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@600;800&family=Zen+Kaku+Gothic+New:wght@400;500;700&family=Cormorant+Garamond:ital,wght@1,500;1,600&display=swap">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#111318);--panel:light-dark(#f4f3f1,#181b22);--ink:light-dark(#1a1b20,#ece8e1);--mute:light-dark(#5f616a,#9c9ca6);--line:light-dark(#dedbd5,#2b2f3a);--stage:light-dark(#ecebe8,#0b0c10);
+--c1:light-dark(#c2306a,#f39ab8);--c2:light-dark(#9a7300,#ecd27a);--c3:light-dark(#3f55c8,#aab6f7);--c4:light-dark(#0f7d67,#8fd8c5);--c5:light-dark(#c0531d,#f6a77c);--c6:light-dark(#2779b0,#8cc8f1);
+--serif:"Shippori Mincho B1","Hiragino Mincho ProN",serif;--latin:"Cormorant Garamond",Georgia,serif}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Zen Kaku Gothic New","Hiragino Sans",sans-serif;overflow-x:clip}
+.wrap{max-width:1240px;margin:0 auto;padding:20px 16px 48px}
+header{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:8px 24px;margin-bottom:14px}
+h1{font:800 clamp(32px,5vw,46px)/1.05 var(--serif);margin:0}
+#status{color:var(--mute);font-size:14px;margin:6px 0 0}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,.btn,select{font:inherit;font-size:15px;min-height:44px;padding:0 16px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+select{font-size:16px;padding-right:12px}
+button:focus-visible,.btn:focus-within,select:focus-visible{outline:3px solid var(--c3);outline-offset:2px}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;padding:3px;background:var(--panel)}
+.seg button{border:0;min-height:38px;background:none}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.btn input{position:absolute;width:1px;height:1px;opacity:0}
+main{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:20px;margin-top:14px}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+.stage{background:var(--stage);border-radius:18px;overflow:hidden;position:relative;display:grid;place-items:center}
+#cv{display:block;width:100%;height:auto;max-height:76vh;object-fit:contain}
+#chip{position:absolute;left:12px;top:12px;font-size:13px;padding:3px 10px;border-radius:999px;background:color-mix(in srgb,var(--bg) 80%,transparent);color:var(--mute)}
+#load{position:absolute;left:12px;right:12px;bottom:12px;font-size:13px;color:var(--mute)}
+#load i{display:block;height:3px;background:var(--line);border-radius:3px;margin-top:4px;overflow:hidden}
+#load b{display:block;height:100%;width:0;background:var(--c1)}
+#vctl{display:none;margin-top:10px;gap:8px;align-items:center}
+#vctl.on{display:flex;flex-wrap:wrap}
+#seek{flex:1 1 180px;accent-color:var(--c1);min-height:44px}
+#vtime{font-variant-numeric:tabular-nums;color:var(--mute);font-size:14px;min-width:7em}
+aside h2,section h2{font:600 18px/1.3 var(--serif);margin:0 0 8px}
+.rows{display:grid;gap:2px;margin-bottom:16px}
+.row{all:unset;box-sizing:border-box;display:grid;grid-template-columns:22px minmax(0,1fr) auto;align-items:center;gap:4px 12px;padding:8px 10px;border-radius:12px;cursor:pointer;min-height:56px}
+.row:hover{background:var(--panel)}
+.row:focus-visible{outline:3px solid var(--c3)}
+.row[aria-pressed=true]{background:none;color:inherit;border:0}
+.row[aria-pressed=true]:hover{background:var(--panel)}
+.row[aria-pressed=false]{opacity:.45}
+.sw{width:22px;height:4px;border-radius:2px}
+.nm{font-weight:700;font-size:15px;line-height:1.3}
+.nm em{display:block;font:italic 500 14px/1.2 var(--latin);color:var(--mute)}
+.val{text-align:right;font:800 28px/1 var(--serif);font-variant-numeric:tabular-nums}
+.val small{display:block;font:400 12px/1.6 "Zen Kaku Gothic New",sans-serif;color:var(--mute)}
+#chart{width:100%;height:170px;display:block;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.ratio{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;margin:14px 0}
+.ratio strong{font:800 48px/1 var(--serif);color:var(--c2);font-variant-numeric:tabular-nums}
+.ratio p{margin:0;font-size:14px;color:var(--mute);flex:1 1 200px}
+.ratio p b{display:block;color:var(--ink);font-size:15px}
+section{margin-top:28px;border-top:1px solid var(--line);padding-top:18px}
+#snaps{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px}
+.snap{background:var(--panel);border-radius:14px;overflow:hidden;font-size:13px}
+.snap img{display:block;width:100%;aspect-ratio:3/4;object-fit:cover;background:var(--stage)}
+.snap div{padding:8px 12px 12px}
+.snap ul{margin:4px 0 0;padding:0;list-style:none;display:grid;grid-template-columns:1fr auto;gap:0 8px}
+.snap li{display:contents}
+.empty{color:var(--mute);font-size:15px}
+.tips{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px 28px;font-size:15px;color:var(--mute)}
+.tips b{color:var(--ink);display:block}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:16px;width:max-content;max-width:min(90vw,520px);font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}
+#toast.on{opacity:1}
+#copybox{width:100%;min-height:120px;font:13px/1.5 ui-monospace,monospace;display:none;margin-top:10px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px}
+@media(prefers-reduced-motion:reduce){#toast{transition:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div>
+    <h1>かんたん動作解析</h1>
+    <p id="status">見本の動き · 準備中</p>
+  </div>
+  <div class="bar">
+    <button id="srcDemo" aria-pressed="true">見本</button>
+    <button id="srcCam" aria-pressed="false">カメラ</button>
+    <button id="flip" hidden>前後を切りかえ</button>
+    <label class="btn" id="srcFileLbl">動画を選ぶ<input type="file" id="file" accept="video/*"></label>
+  </div>
+</header>
+
+<div class="bar">
+  <div class="seg" role="group" aria-label="撮り方">
+    <button id="vSide" aria-pressed="true">横から</button>
+    <button id="vFront" aria-pressed="false">正面から</button>
+  </div>
+  <select id="side" aria-label="見る側">
+    <option value="auto">見る側：自動</option>
+    <option value="L">左側を見る</option>
+    <option value="R">右側を見る</option>
+  </select>
+</div>
+
+<main>
+  <div>
+    <div class="stage">
+      <canvas id="cv" width="600" height="800" aria-label="映像と骨格・角度の表示"></canvas>
+      <span id="chip">見本の動き（合成したスクワット）</span>
+      <div id="load" hidden><span id="loadTxt">解析エンジンを読み込み中</span><i><b id="loadBar"></b></i></div>
+    </div>
+    <div id="vctl">
+      <button id="play" aria-label="再生・一時停止">一時停止</button>
+      <button id="back" aria-label="1コマ戻る">◀ 1コマ</button>
+      <button id="fwd" aria-label="1コマ進む">1コマ ▶</button>
+      <input type="range" id="seek" min="0" max="1000" value="0" aria-label="再生位置">
+      <span id="vtime">0.00 / 0.00 秒</span>
+      <select id="speed" aria-label="再生速度">
+        <option value="1">等速</option>
+        <option value="0.5" selected>0.5倍</option>
+        <option value="0.25">0.25倍</option>
+      </select>
+    </div>
+    <video id="vid" playsinline muted hidden></video>
+  </div>
+
+  <aside>
+    <h2>関節の角度</h2>
+    <div class="rows" id="rows"></div>
+    <div class="ratio">
+      <strong id="ratio">—</strong>
+      <p id="ratioTxt"></p>
+    </div>
+    <canvas id="chart" aria-label="角度の推移（直近10秒）"></canvas>
+    <p class="empty" style="font-size:13px;margin:6px 0 14px">線は直近10秒の推移。行を押すと、グラフと映像のラベルに出す角度を切りかえます。</p>
+    <div class="bar">
+      <button id="snap">この瞬間を残す</button>
+      <button id="reset">最小・最大をリセット</button>
+      <button id="copy">結果をコピー</button>
+    </div>
+    <textarea id="copybox" readonly aria-label="コピー用の結果"></textarea>
+  </aside>
+</main>
+
+<section>
+  <h2>残した瞬間</h2>
+  <div id="snaps"><p class="empty">「この瞬間を残す」を押すと、その時の映像と角度がここに並びます（このページを閉じると消えます）。</p></div>
+</section>
+
+<section>
+  <h2>正しく測るための撮り方</h2>
+  <div class="tips">
+    <p><b>真横・真正面から</b>カメラを体の真横（正面）に向け、腰の高さに置く。斜めから撮ると角度が数度〜10度ほどずれます。</p>
+    <p><b>全身を入れる</b>2〜3m離れて、頭からつま先まで入れる。体の線がわかる服だと関節の位置が安定します。</p>
+    <p><b>ゆっくり見る</b>動画は0.5倍や1コマ送りにすると、いちばん深い瞬間を止めて残せます。</p>
+    <p><b>あくまで目安</b>2Dの映像から関節の位置を推定した簡易計測です。前後の比較や説明用に使い、診断には使わないでください。</p>
+  </div>
+</section>
+</div>
+<div id="toast" role="status"></div>
+<span id="probe" hidden></span>
+
+<script type="module">
+{
+const $ = id => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d'), vid = $('vid'), chart = $('chart'), cctx = chart.getContext('2d');
+const deg = r => r * 180 / Math.PI;
+const COLORS = ['--c1','--c2','--c3','--c4','--c5','--c6'];
+
+// ---------- metrics ----------
+const SIDE = [
+  {id:'trunk', jp:'体幹の前傾', la:'Truncus', kind:'vert', pts:['sh','hip']},
+  {id:'hip', jp:'股関節の屈曲', la:'Art. coxae', kind:'flex', pts:['sh','hip','kn']},
+  {id:'knee', jp:'膝関節の屈曲', la:'Art. genus', kind:'flex', pts:['hip','kn','an']},
+  {id:'tibia', jp:'脛の前傾', la:'Tibia', kind:'vert', pts:['kn','an']},
+  {id:'neck', jp:'首の前への傾き', la:'Cervix', kind:'vert', pts:['ear','sh']},
+  {id:'shoulder', jp:'肩関節の屈曲', la:'Art. humeri', kind:'ang', pts:['hip','sh','el']},
+];
+const FRONT = [
+  {id:'kneeL', jp:'左膝の内への入り', la:'Genu (sin.)', kind:'fppa', pts:[23,25,27], note:'＋は内側'},
+  {id:'kneeR', jp:'右膝の内への入り', la:'Genu (dex.)', kind:'fppa', pts:[24,26,28], note:'＋は内側'},
+  {id:'pelvis', jp:'骨盤の傾き', la:'Pelvis', kind:'tilt', pts:[24,23], note:'＋は右が下'},
+  {id:'shtilt', jp:'肩の傾き', la:'Cingulum', kind:'tilt', pts:[12,11], note:'＋は右が下'},
+  {id:'lat', jp:'体幹の横への傾き', la:'Truncus', kind:'lat', pts:[12,11,24,23], note:'＋は右へ'},
+];
+const SIDEMAP = {L:{ear:7,sh:11,el:13,wr:15,hip:23,kn:25,an:27,he:29,to:31}, R:{ear:8,sh:12,el:14,wr:16,hip:24,kn:26,an:28,he:30,to:32}};
+const BONES = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[27,29],[29,31],[27,31],[24,26],[26,28],[28,30],[30,32],[28,32],[7,11],[8,12]];
+
+const ang = (a,b,c) => { const ux=a.x-b.x, uy=a.y-b.y, vx=c.x-b.x, vy=c.y-b.y, d=Math.hypot(ux,uy)*Math.hypot(vx,vy); return d ? deg(Math.acos(Math.max(-1,Math.min(1,(ux*vx+uy*vy)/d)))) : null; };
+const fromVert = (top,bot) => deg(Math.atan2(top.x-bot.x, bot.y-top.y));
+const mid = (a,b) => ({x:(a.x+b.x)/2, y:(a.y+b.y)/2});
+const KIND = {
+  vert:(p,k) => k.dir * fromVert(p[0],p[1]),
+  flex:p => 180 - ang(p[0],p[1],p[2]),
+  ang:p => ang(p[0],p[1],p[2]),
+  fppa:(p,k) => { const [h,n,a]=p, t=(n.y-h.y)/((a.y-h.y)||1e-6), lx=h.x+(a.x-h.x)*t, toward=Math.sign(k.midX-h.x)||1; return (Math.sign((n.x-lx)*toward)||1) * (180-ang(h,n,a)); },
+  tilt:p => deg(Math.atan2(p[0].y-p[1].y, Math.abs(p[1].x-p[0].x))),
+  lat:p => -fromVert(mid(p[0],p[1]), mid(p[2],p[3])),
+};
+
+// ---------- state ----------
+let view = 'side', sideSel = 'auto', src = 'demo', on = {};
+let landmarker = null, loading = null, smooth = null, lastVT = -1, lastTS = 0, camStream = null;
+let series = [], stats = {}, cur = {}, fpsN = 0, fpsT = performance.now(), fps = 0, detected = false, curSide = 'L', colors = {}, colorTick = 0;
+const metrics = () => view === 'side' ? SIDE : FRONT;
+
+function readColors(){
+  const p = $('probe');
+  for (const c of [...COLORS,'--ink','--bg','--mute','--line']) { p.style.color = `var(${c})`; colors[c] = getComputedStyle(p).color; }
+}
+const colOf = i => colors[COLORS[i % COLORS.length]];
+
+function buildRows(){
+  const ms = metrics();
+  if (!Object.keys(on).some(k => ms.find(m => m.id === k))) { on = {}; ms.slice(0,4).forEach(m => on[m.id] = true); }
+  $('rows').innerHTML = ms.map((m,i) => `<button class="row" data-id="${m.id}" aria-pressed="${!!on[m.id]}"><span class="sw" style="background:var(${COLORS[i]})"></span><span class="nm">${m.jp}<em>${m.la}${m.note ? ' · ' + m.note : ''}</em></span><span class="val"><span id="v_${m.id}">—</span><small id="s_${m.id}">最小 — / 最大 —</small></span></button>`).join('');
+  stats = {}; series = [];
+  $('side').hidden = view !== 'side';
+  $('ratioTxt').innerHTML = view === 'side'
+    ? '<b>体幹と脛の平行度</b>体幹の前傾 ÷ 脛の前傾。1.00 で平行。1より大きいと上体が倒れぎみ、小さいと膝が前に出ぎみ（スクワットの目安）。'
+    : '<b>膝の入りの左右差</b>左右の「膝の内への入り」の差。大きいほど片側に偏っています。';
+}
+$('rows').addEventListener('click', e => { const b = e.target.closest('.row'); if (!b) return; on[b.dataset.id] = !on[b.dataset.id]; b.setAttribute('aria-pressed', !!on[b.dataset.id]); save(); });
+
+// ---------- pose → values ----------
+function compute(P, aspect){
+  const out = {};
+  if (!P) return out;
+  const g = i => { const l = P[i]; return l && (l.visibility ?? 1) > 0.5 ? {x:l.x*aspect, y:l.y} : null; };
+  let S = null, dir = 1;
+  if (view === 'side') {
+    curSide = sideSel !== 'auto' ? sideSel : ([23,25,27].reduce((s,i)=>s+(P[i].visibility??1),0) >= [24,26,28].reduce((s,i)=>s+(P[i].visibility??1),0) ? 'L' : 'R');
+    S = SIDEMAP[curSide];
+    const he = g(S.he), to = g(S.to), an = g(S.an), kn = g(S.kn);
+    if (he && to) dir = Math.sign(to.x - he.x) || 1; else if (an && kn) dir = Math.sign(kn.x - an.x) || 1;
+  }
+  const mx = [23,24].map(g);
+  const k = {dir, midX: mx[0] && mx[1] ? (mx[0].x+mx[1].x)/2 : 0.5*aspect};
+  for (const m of metrics()) {
+    const idx = m.pts.map(p => typeof p === 'number' ? p : S[p]);
+    const pts = idx.map(g);
+    m._idx = idx;
+    out[m.id] = pts.every(Boolean) ? KIND[m.kind](pts, k) : null;
+  }
+  return out;
+}
+
+// ---------- demo motion ----------
+function demoPose(t){
+  const A = 0.75, r = Math.PI/180, p = (1 - Math.cos(t * 2 * Math.PI / 3.4)) / 2;
+  const out = Array.from({length:33}, () => ({x:.5, y:.5, visibility:0}));
+  const set = (i,q,v=1) => out[i] = {x:q.x/A, y:q.y, visibility:v};
+  const off = (q,dx,dy=0) => ({x:q.x+dx, y:q.y+dy});
+  if (view === 'side') {
+    const an = {x:.33, y:.86}, tib=(6+30*p)*r, th=(4+98*p)*r, tr=(9+38*p)*r, sha=(4+78*p)*r;
+    const kn = {x:an.x+.21*Math.sin(tib), y:an.y-.21*Math.cos(tib)};
+    const hip = {x:kn.x-.22*Math.sin(th), y:kn.y-.22*Math.cos(th)};
+    const sh = {x:hip.x+.26*Math.sin(tr), y:hip.y-.26*Math.cos(tr)};
+    const nk = tr + (16+4*p)*r, ear = {x:sh.x+.085*Math.sin(nk), y:sh.y-.085*Math.cos(nk)};
+    const a = sha - tr, el = {x:sh.x+.14*Math.sin(a), y:sh.y+.14*Math.cos(a)}, wr = {x:el.x+.13*Math.sin(a+.25), y:el.y+.13*Math.cos(a+.25)};
+    const he = {x:an.x-.035, y:.895}, to = {x:an.x+.1, y:.9};
+    const L = {7:ear,11:sh,13:el,15:wr,23:hip,25:kn,27:an,29:he,31:to};
+    for (const i in L) { set(+i, L[i]); set(+i+1, off(L[i], -.012, -.004), .3); }
+    set(0, {x:ear.x+.05, y:ear.y+.01});
+  } else {
+    const cx = .375, d = p, ky = .86 - .21*Math.cos(10*r);
+    const hy = ky - .22*Math.cos((4+70*d)*r), sy = hy - .27;
+    const P = {
+      24:{x:cx-.06, y:hy+.006*d}, 23:{x:cx+.06, y:hy},
+      26:{x:cx-.075+.04*d, y:ky}, 25:{x:cx+.075-.018*d, y:ky},
+      28:{x:cx-.075, y:.86}, 27:{x:cx+.075, y:.86},
+      30:{x:cx-.078, y:.885}, 29:{x:cx+.078, y:.885}, 32:{x:cx-.095, y:.9}, 31:{x:cx+.095, y:.9},
+      12:{x:cx-.095-.004*d, y:sy+.004*d}, 11:{x:cx+.095-.004*d, y:sy},
+      14:{x:cx-.115, y:sy+.13}, 13:{x:cx+.115, y:sy+.13}, 16:{x:cx-.12, y:sy+.25}, 15:{x:cx+.12, y:sy+.25},
+      8:{x:cx-.035, y:sy-.1}, 7:{x:cx+.035, y:sy-.1}, 0:{x:cx, y:sy-.09}
+    };
+    for (const i in P) set(+i, P[i]);
+  }
+  return out;
+}
+
+// ---------- drawing ----------
+function sizeCanvas(w, h){
+  const dpr = Math.min(devicePixelRatio || 1, 2), maxW = 900;
+  const s = Math.min(1, maxW / w);
+  cv.width = Math.round(w*s*dpr); cv.height = Math.round(h*s*dpr);
+}
+function draw(P, mirror){
+  const W = cv.width, H = cv.height, u = W / 600;
+  ctx.setTransform(1,0,0,1,0,0);
+  ctx.clearRect(0,0,W,H);
+  if (src !== 'demo' && vid.readyState >= 2) {
+    ctx.save(); if (mirror) { ctx.translate(W,0); ctx.scale(-1,1); }
+    ctx.drawImage(vid, 0, 0, W, H); ctx.restore();
+    ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.fillRect(0,0,W,H);
+  } else {
+    ctx.strokeStyle = colors['--line']; ctx.lineWidth = 1*u; ctx.setLineDash([]);
+    ctx.beginPath(); ctx.moveTo(0, H*.9); ctx.lineTo(W, H*.9); ctx.stroke();
+  }
+  if (!P) return;
+  const px = i => { const l = P[i]; return {x:(mirror ? 1-l.x : l.x)*W, y:l.y*H, v:l.visibility ?? 1}; };
+  const bodyCol = src === 'demo' ? colors['--ink'] : '#ffffff';
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (const [a,b] of BONES) {
+    const A = px(a), B = px(b); if (A.v < .5 || B.v < .5) continue;
+    ctx.strokeStyle = bodyCol; ctx.globalAlpha = .5; ctx.lineWidth = 3*u;
+    ctx.beginPath(); ctx.moveTo(A.x,A.y); ctx.lineTo(B.x,B.y); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  for (let i = 0; i < 33; i++) { const A = px(i); if (A.v < .5 || (i > 0 && i < 7) || (i > 8 && i < 11) || (i > 16 && i < 23)) continue; ctx.fillStyle = bodyCol; ctx.beginPath(); ctx.arc(A.x, A.y, 3.5*u, 0, 7); ctx.fill(); }
+
+  const ms = metrics(), labels = [];
+  ms.forEach((m, i) => {
+    if (!on[m.id] || cur[m.id] == null || !m._idx) return;
+    const pts = m._idx.map(px), c = colOf(i);
+    ctx.strokeStyle = c; ctx.fillStyle = c; ctx.lineWidth = 4.5*u; ctx.setLineDash([]);
+    let anchor;
+    if (m.kind === 'vert') {
+      const [t,b] = pts, len = Math.hypot(t.x-b.x, t.y-b.y);
+      line(t,b); dashed(b, {x:b.x, y:b.y-len*.8}, c, u);
+      arc(b, -Math.PI/2, Math.atan2(t.y-b.y, t.x-b.x), 30*u, c, u); anchor = b;
+    } else if (m.kind === 'tilt') {
+      const [a,b] = pts, M = mid(a,b), half = Math.abs(b.x-a.x)/2 + 20*u;
+      line(a,b); dashed({x:M.x-half, y:M.y}, {x:M.x+half, y:M.y}, c, u); anchor = a.x < b.x ? a : b;
+    } else if (m.kind === 'lat') {
+      const S = mid(pts[0],pts[1]), Hh = mid(pts[2],pts[3]);
+      line(Hh,S); dashed(Hh, {x:Hh.x, y:S.y}, c, u); anchor = mid(S,Hh);
+    } else {
+      const [a,b,cc] = pts; line(a,b); line(b,cc);
+      arc(b, Math.atan2(a.y-b.y, a.x-b.x), Math.atan2(cc.y-b.y, cc.x-b.x), 26*u, c, u); anchor = b;
+    }
+    ctx.beginPath(); ctx.arc(anchor.x, anchor.y, 6*u, 0, 7); ctx.fill();
+    labels.push({m, c, a:anchor});
+  });
+  placeLabels(labels, W, H, u);
+}
+function line(a,b){ ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke(); }
+function dashed(a,b,c,u){ ctx.save(); ctx.setLineDash([6*u,6*u]); ctx.lineWidth = 1.5*u; ctx.strokeStyle = c; line(a,b); ctx.restore(); }
+function arc(o,a1,a2,r,c,u){
+  let d = a2 - a1; while (d > Math.PI) d -= 2*Math.PI; while (d < -Math.PI) d += 2*Math.PI;
+  ctx.save(); ctx.globalAlpha = .28; ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(o.x,o.y); ctx.arc(o.x,o.y,r,a1,a1+d,d<0); ctx.closePath(); ctx.fill(); ctx.restore();
+}
+function placeLabels(labels, W, H, u){
+  const cols = {L:[], R:[]};
+  const bodyX = labels.length ? labels.reduce((s,l)=>s+l.a.x,0)/labels.length : W/2;
+  for (const l of labels) (l.a.x >= bodyX && bodyX < W*.62 || bodyX < W*.38 ? cols.R : cols.L).push(l);
+  const gap = 58*u;
+  for (const side of ['L','R']) {
+    const arr = cols[side].sort((a,b) => a.a.y - b.a.y);
+    let y = 20*u;
+    for (const l of arr) { l.y = Math.max(l.a.y, y + gap*0); l.y = Math.max(l.y, y); y = l.y + gap; }
+    const over = arr.length ? arr[arr.length-1].y + 40*u - H : 0;
+    if (over > 0) arr.forEach(l => l.y -= over);
+    for (const l of arr) {
+      const val = `${l.m.kind === 'fppa' || l.m.kind === 'tilt' || l.m.kind === 'lat' ? sgn(cur[l.m.id]) : Math.round(cur[l.m.id])}°`;
+      ctx.font = `700 ${14*u}px "Zen Kaku Gothic New",sans-serif`; const w1 = ctx.measureText(l.m.jp).width;
+      ctx.font = `800 ${26*u}px "Shippori Mincho B1",serif`; const w2 = ctx.measureText(val).width;
+      const bw = Math.max(w1, w2) + 20*u, bh = 52*u;
+      const bx = side === 'L' ? 12*u : W - 12*u - bw, by = l.y - bh/2;
+      const ex = side === 'L' ? bx + bw : bx;
+      ctx.strokeStyle = l.c; ctx.lineWidth = 1.2*u; ctx.setLineDash([]);
+      ctx.beginPath(); ctx.moveTo(l.a.x, l.a.y); ctx.lineTo(ex + (side==='L'?14:-14)*u, l.y); ctx.lineTo(ex, l.y); ctx.stroke();
+      ctx.fillStyle = src === 'demo' ? colors['--bg'] : 'rgba(10,11,15,.72)'; ctx.globalAlpha = src === 'demo' ? .85 : 1;
+      roundRect(bx, by, bw, bh, 8*u); ctx.fill(); ctx.globalAlpha = 1;
+      ctx.fillStyle = src === 'demo' ? colors['--ink'] : '#f1ede6'; ctx.textBaseline = 'top'; ctx.textAlign = side === 'L' ? 'left' : 'right';
+      const tx = side === 'L' ? bx + 10*u : bx + bw - 10*u;
+      ctx.font = `700 ${13*u}px "Zen Kaku Gothic New",sans-serif`; ctx.fillText(l.m.jp, tx, by + 6*u);
+      ctx.fillStyle = l.c; ctx.font = `800 ${24*u}px "Shippori Mincho B1",serif`; ctx.fillText(val, tx, by + 22*u);
+    }
+  }
+}
+function roundRect(x,y,w,h,r){ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
+const sgn = v => v == null ? '—' : (v > 0.5 ? '+' : '') + Math.round(v);
+const fmt = (m,v) => v == null ? '—' : (['fppa','tilt','lat'].includes(m.kind) ? sgn(v) : Math.round(v)) + '°';
+
+// ---------- chart ----------
+function drawChart(){
+  const dpr = Math.min(devicePixelRatio || 1, 2), w = chart.clientWidth, h = chart.clientHeight;
+  if (chart.width !== Math.round(w*dpr)) { chart.width = Math.round(w*dpr); chart.height = Math.round(h*dpr); }
+  cctx.setTransform(dpr,0,0,dpr,0,0); cctx.clearRect(0,0,w,h);
+  const ms = metrics().map((m,i) => ({m,i})).filter(o => on[o.m.id]);
+  const now = series.length ? series[series.length-1].t : 0, span = 10000;
+  let lo = Infinity, hi = -Infinity;
+  for (const s of series) for (const {m} of ms) { const v = s.v[m.id]; if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }
+  if (!isFinite(lo)) { lo = 0; hi = 90; }
+  lo = Math.min(lo, 0); hi = Math.max(hi, lo + 20);
+  const pad = (hi-lo)*.1; lo -= pad; hi += pad;
+  const Y = v => h - 6 - (v-lo)/(hi-lo)*(h-12), X = t => w - (now - t)/span*w;
+  cctx.font = '12px "Zen Kaku Gothic New",sans-serif'; cctx.fillStyle = colors['--mute']; cctx.strokeStyle = colors['--line']; cctx.lineWidth = 1;
+  const step = (hi-lo) > 120 ? 60 : (hi-lo) > 50 ? 30 : 10;
+  for (let v = Math.ceil(lo/step)*step; v <= hi; v += step) { const y = Y(v); cctx.beginPath(); cctx.moveTo(0,y); cctx.lineTo(w,y); cctx.stroke(); cctx.fillText(v + '°', 4, y - 3); }
+  for (const {m,i} of ms) {
+    cctx.strokeStyle = colOf(i); cctx.lineWidth = 2; cctx.beginPath(); let pen = false;
+    for (const s of series) { const v = s.v[m.id]; if (v == null) { pen = false; continue; } const x = X(s.t), y = Y(v); pen ? cctx.lineTo(x,y) : cctx.moveTo(x,y); pen = true; }
+    cctx.stroke();
+  }
+}
+const chartRO = new ResizeObserver(drawChart); chartRO.observe(chart);
+
+// ---------- panel ----------
+let lastPanel = 0;
+function updatePanel(force){
+  const t = performance.now(); if (!force && t - lastPanel < 120) return; lastPanel = t;
+  for (const m of metrics()) {
+    const v = cur[m.id], s = stats[m.id], e = $('v_'+m.id); if (!e) continue;
+    e.textContent = fmt(m, v);
+    $('s_'+m.id).textContent = s ? `最小 ${fmt(m,s.min)} / 最大 ${fmt(m,s.max)}` : '最小 — / 最大 —';
+  }
+  let r = '—';
+  if (view === 'side') { const a = cur.trunk, b = cur.tibia; if (a != null && b != null && b > 5) r = (a/b).toFixed(2); }
+  else { const a = cur.kneeL, b = cur.kneeR; if (a != null && b != null) r = Math.abs(a-b).toFixed(1) + '°'; }
+  $('ratio').textContent = r;
+  const where = src === 'demo' ? '見本の動き' : src === 'cam' ? 'カメラ' : '動画';
+  const who = src === 'demo' ? '' : landmarker ? (detected ? '：人物を検出中' : '：人物が映っていません') : '：解析エンジンを読み込み中';
+  const sideTxt = view === 'side' ? ` · ${curSide === 'L' ? '左' : '右'}側を解析` : ' · 正面';
+  $('status').textContent = `${where}${who}${sideTxt} · ${fps} コマ/秒`;
+  drawChart();
+}
+
+// ---------- main loop ----------
+const t0 = performance.now();
+function loop(){
+  requestAnimationFrame(loop);
+  if (++colorTick % 90 === 1) readColors();
+  let P = null, aspect = .75, fresh = false;
+  if (src === 'demo') { P = demoPose((performance.now()-t0)/1000); fresh = true; detected = true; }
+  else if (vid.readyState >= 2 && vid.videoWidth) {
+    aspect = vid.videoWidth / vid.videoHeight;
+    if (landmarker && (src === 'cam' || vid.currentTime !== lastVT)) {
+      lastVT = vid.currentTime; lastTS = Math.max(lastTS + 1, performance.now());
+      try {
+        const r = landmarker.detectForVideo(vid, lastTS), raw = r.landmarks && r.landmarks[0];
+        detected = !!raw; fresh = true;
+        if (raw) {
+          const a = vid.paused ? 1 : .55;
+          smooth = smooth ? raw.map((l,i) => ({x:smooth[i].x+(l.x-smooth[i].x)*a, y:smooth[i].y+(l.y-smooth[i].y)*a, visibility:l.visibility})) : raw.map(l => ({...l}));
+        } else smooth = null;
+      } catch (e) { console.error(e); }
+    }
+    P = smooth;
+    if (src === 'file') syncCtl();
+  }
+  if (fresh) {
+    fpsN++;
+    cur = compute(P, aspect);
+    const now = performance.now();
+    series.push({t:now, v:{...cur}}); while (series.length && now - series[0].t > 10500) series.shift();
+    for (const k in cur) { const v = cur[k]; if (v == null) continue; const s = stats[k] || (stats[k] = {min:v, max:v}); s.min = Math.min(s.min, v); s.max = Math.max(s.max, v); }
+  }
+  const t = performance.now(); if (t - fpsT > 1000) { fps = Math.round(fpsN * 1000 / (t - fpsT)); fpsN = 0; fpsT = t; }
+  draw(P, src === 'cam' && facing === 'user');
+  updatePanel();
+}
+
+// ---------- engine ----------
+function loadEngine(){
+  if (loading) return loading;
+  $('load').hidden = false;
+  loading = (async () => {
+    const res = await fetch('./lib/pose_full.b64.txt');
+    const total = 12530933, reader = res.body.getReader(), parts = []; let got = 0;
+    for (;;) { const {done, value} = await reader.read(); if (done) break; parts.push(value); got += value.length; $('loadBar').style.width = Math.min(100, got/total*100) + '%'; $('loadTxt').textContent = `骨格モデルを読み込み中 ${Math.min(100, Math.round(got/total*100))}%`; }
+    const raw = new Uint8Array(got); let o = 0; for (const p of parts) { raw.set(p, o); o += p.length; }
+    const bin = atob(new TextDecoder().decode(raw).replace(/\s+/g, ''));
+    const buf = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+    $('loadTxt').textContent = '解析エンジンを起動中…';
+    const {FilesetResolver, PoseLandmarker} = await import('./lib/vision_bundle.mjs');
+    const fs = await FilesetResolver.forVisionTasks(new URL('./lib', location.href).href.replace(/\/$/, ''));
+    const opts = d => ({baseOptions:{modelAssetBuffer:buf, delegate:d}, runningMode:'VIDEO', numPoses:1, minPoseDetectionConfidence:.5, minPosePresenceConfidence:.5, minTrackingConfidence:.5});
+    try { landmarker = await PoseLandmarker.createFromOptions(fs, opts('GPU')); }
+    catch (e) { landmarker = await PoseLandmarker.createFromOptions(fs, opts('CPU')); }
+    $('load').hidden = true;
+  })().catch(e => { console.error(e); $('loadTxt').textContent = '解析エンジンを読み込めませんでした。ページを開き直してください。'; loading = null; throw e; });
+  return loading;
+}
+
+// ---------- sources ----------
+function setSrc(s){
+  src = s; smooth = null; stats = {}; series = []; lastVT = -1;
+  $('srcDemo').setAttribute('aria-pressed', s === 'demo'); $('srcCam').setAttribute('aria-pressed', s === 'cam');
+  $('vctl').classList.toggle('on', s === 'file');
+  $('chip').hidden = s !== 'demo';
+  $('flip').hidden = s !== 'cam';
+  if (s !== 'cam' && camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
+  if (s === 'demo') { vid.pause(); sizeCanvas(600, 800); }
+}
+$('srcDemo').onclick = () => setSrc('demo');
+let facing = 'user';
+async function openCam(){
+  if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({video:{facingMode:facing, width:{ideal:1280}, height:{ideal:720}}, audio:false});
+  } catch (e) {
+    const inFrame = window.top !== window.self;
+    toast(inFrame ? 'このページ（claude.ai上）ではカメラが使えません。カメラ版のページを開くか、撮った動画を「動画を選ぶ」から開いてください。' : 'カメラを使えませんでした。ブラウザでカメラの使用を許可してください。', 7000);
+    return false;
+  }
+  setSrc('cam'); vid.srcObject = camStream; vid.removeAttribute('src'); vid.loop = false;
+  vid.onloadedmetadata = () => { sizeCanvas(vid.videoWidth, vid.videoHeight); vid.play().catch(()=>{}); };
+  loadEngine();
+  return true;
+}
+$('srcCam').onclick = openCam;
+$('flip').onclick = () => { facing = facing === 'user' ? 'environment' : 'user'; openCam(); };
+$('file').onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  setSrc('file'); vid.srcObject = null; vid.src = URL.createObjectURL(f);
+  vid.onloadedmetadata = () => { sizeCanvas(vid.videoWidth, vid.videoHeight); vid.playbackRate = +$('speed').value; vid.loop = true; vid.play().catch(()=>{}); };
+  loadEngine();
+  e.target.value = '';
+};
+function syncCtl(){
+  const d = vid.duration || 0;
+  if (!seeking) $('seek').value = d ? Math.round(vid.currentTime/d*1000) : 0;
+  $('vtime').textContent = `${vid.currentTime.toFixed(2)} / ${d.toFixed(2)} 秒`;
+  $('play').textContent = vid.paused ? '再生' : '一時停止';
+}
+let seeking = false;
+$('seek').oninput = () => { seeking = true; vid.pause(); if (vid.duration) vid.currentTime = $('seek').value/1000*vid.duration; };
+$('seek').onchange = () => { seeking = false; };
+$('play').onclick = () => vid.paused ? vid.play() : vid.pause();
+$('back').onclick = () => { vid.pause(); vid.currentTime = Math.max(0, vid.currentTime - 1/30); };
+$('fwd').onclick = () => { vid.pause(); vid.currentTime = Math.min(vid.duration || 0, vid.currentTime + 1/30); };
+$('speed').onchange = () => { vid.playbackRate = +$('speed').value; };
+
+// ---------- view ----------
+function setView(v){ view = v; $('vSide').setAttribute('aria-pressed', v === 'side'); $('vFront').setAttribute('aria-pressed', v === 'front'); on = {}; buildRows(); updatePanel(true); save(); }
+$('vSide').onclick = () => setView('side');
+$('vFront').onclick = () => setView('front');
+$('side').onchange = () => { sideSel = $('side').value; stats = {}; save(); };
+
+// ---------- actions ----------
+$('reset').onclick = () => { stats = {}; updatePanel(true); toast('最小・最大をリセットしました'); };
+const snaps = [];
+$('snap').onclick = () => {
+  const ms = metrics();
+  let img = ''; try { const c = document.createElement('canvas'), s = 420 / cv.width; c.width = 420; c.height = Math.round(cv.height*s); c.getContext('2d').drawImage(cv, 0, 0, c.width, c.height); img = c.toDataURL('image/jpeg', .75); } catch (e) {}
+  snaps.unshift({time: new Date().toLocaleTimeString('ja-JP'), vt: src === 'file' ? vid.currentTime.toFixed(2) + '秒' : '', src, view, img, vals: ms.map(m => [m.jp, fmt(m, cur[m.id])]), ratio: $('ratio').textContent});
+  renderSnaps(); toast('この瞬間を残しました');
+};
+function renderSnaps(){
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  $('snaps').innerHTML = snaps.map(s => `<div class="snap">${s.img ? `<img src="${s.img}" alt="残した瞬間の映像">` : ''}<div><b>${esc(s.time)}${s.vt ? ' · 動画 ' + esc(s.vt) : ''}</b><ul>${s.vals.map(([a,b]) => `<li><span>${esc(a)}</span><span>${esc(b)}</span></li>`).join('')}</ul></div></div>`).join('');
+}
+$('copy').onclick = async () => {
+  const ms = metrics(), d = new Date();
+  const lines = [`動作解析の結果（${d.getFullYear()}/${d.getMonth()+1}/${d.getDate()} ${d.toLocaleTimeString('ja-JP')}）`, `撮り方：${view === 'side' ? `横から（${curSide === 'L' ? '左' : '右'}側）` : '正面から'}`, ''];
+  for (const m of ms) { const s = stats[m.id]; lines.push(`${m.jp}${m.note ? '（' + m.note + '）' : ''}：最小 ${s ? fmt(m,s.min) : '—'} / 最大 ${s ? fmt(m,s.max) : '—'} / 振れ幅 ${s ? Math.round(s.max-s.min) + '°' : '—'}`); }
+  lines.push(`${view === 'side' ? '体幹と脛の平行度' : '膝の入りの左右差'}（今）：${$('ratio').textContent}`);
+  if (snaps.length) { lines.push('', '残した瞬間'); for (const s of snaps.slice().reverse()) lines.push(`・${s.time}${s.vt ? '（動画 ' + s.vt + '）' : ''}　` + s.vals.map(([a,b]) => `${a} ${b}`).join('、')); }
+  const text = lines.join('\n');
+  try { await navigator.clipboard.writeText(text); toast('結果をコピーしました'); $('copybox').style.display = 'none'; }
+  catch (e) { const b = $('copybox'); b.value = text; b.style.display = 'block'; b.focus(); b.select(); toast('下の枠の文字を選んでコピーしてください'); }
+};
+let tt; function toast(msg, ms = 2200){ const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), ms); }
+
+// ---------- keep settings across reloads ----------
+const hot = window.claude?.hot;
+function save(){ hot?.snapshot?.(() => ({view, sideSel, on})); try { localStorage.setItem('kdk-settings', JSON.stringify({view, sideSel})); } catch (e) {} }
+function start(d){
+  let saved = d && d.view ? d : null;
+  if (!saved) { try { saved = JSON.parse(localStorage.getItem('kdk-settings') || 'null'); } catch (e) {} }
+  if (saved) { view = saved.view === 'front' ? 'front' : 'side'; sideSel = ['auto','L','R'].includes(saved.sideSel) ? saved.sideSel : 'auto'; if (saved.on) on = saved.on; }
+  $('side').value = sideSel;
+  $('vSide').setAttribute('aria-pressed', view === 'side'); $('vFront').setAttribute('aria-pressed', view === 'front');
+  readColors(); buildRows(); sizeCanvas(600, 800); loop();
+}
+hot?.ready ? hot.ready(start) : start(hot?.data ?? {});
+}
+</script>
+</body>
+</html>
