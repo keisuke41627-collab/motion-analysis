@@ -316,7 +316,7 @@ function demoHand(t){
   for (let f = 0; f < 5; f++) {
     const p = ph(f === 1 ? 0 : .12*f), b = 1 + f*4;
     let q = {x:base[f][0], y:base[f][1], z:0}; W[b] = q;
-    let phi = 0, spread = f === 0 ? -48*r : -Math.atan2(base[f][0], -base[f][1]);
+    let phi = 0, spread = f === 0 ? -48*r : Math.atan2(base[f][0], -base[f][1]);
     for (let j = 0; j < 3; j++) {
       phi += flex[f][j] * p * r;
       const L = lens[f][j];
